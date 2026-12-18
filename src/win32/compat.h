@@ -1,5 +1,8 @@
 #pragma once
 #ifdef _WIN32
+#if defined(_WIN64) && !defined(__LP64__)
+#define __LP64__ 1
+#endif
 #include <errno.h>
 #include <string.h>
 #include <stddef.h>
@@ -37,5 +40,8 @@
 #ifndef EDQUOT
 #define EDQUOT 40011
 #endif
+#define lstat64 stat64
+static inline int fchmod(int f, mode_t m) { errno = ENOSYS; return -1; }
+static inline int fchmodat(int d, const char* p, mode_t m, int f) { errno = ENOSYS; return -1; }
 static inline int strerror_r(int e, char* b, size_t n) { return (int)strerror_s(b, n, e); }
 #endif

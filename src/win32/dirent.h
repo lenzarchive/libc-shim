@@ -22,3 +22,13 @@ void rewinddir(DIR* d);
 #ifdef __cplusplus
 }
 #endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+DIR* fdopendir(int fd);
+long telldir(DIR* d);
+void seekdir(DIR* d, long pos);
+int dirfd(DIR* d);
+#ifdef __cplusplus
+}
+#endif

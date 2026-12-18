@@ -40,3 +40,7 @@ extern "C" void rewinddir(DIR* d) {
     d->h = FindFirstFileA(d->pat.c_str(), &d->fd);
     d->first = true;
 }
+extern "C" DIR* fdopendir(int) { errno = ENOSYS; return nullptr; }
+extern "C" long telldir(DIR*) { return 0; }
+extern "C" void seekdir(DIR*, long) {}
+extern "C" int dirfd(DIR*) { errno = ENOSYS; return -1; }
