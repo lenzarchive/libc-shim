@@ -1,6 +1,9 @@
 #include "no-fortify.h"
 #include <cstdlib>
 #include "cstdio.h"
+#ifdef _WIN32
+#include "win32/va.h"
+#endif
 #include "iorewrite.h"
 
 #include "wchar.h"
@@ -164,6 +167,21 @@ size_t shim::__fwrite_chk(const void *buf, size_t size, size_t count, bionic::FI
     return ::fwrite(buf, size, count, stream->wrapped);
 }
 
+#ifdef _WIN32
+namespace shim {
+namespace winvab {
+static int vfprintf(bionic::FILE *fp, const char *fmt, winva::sysv_va *ap) {
+    return winva::vfprintf(fp->wrapped, fmt, ap);
+}
+static int vfscanf(bionic::FILE *fp, const char *fmt, winva::sysv_va *ap) {
+    int ret = winva::vfscanf(fp->wrapped, fmt, ap);
+    bionic::update_feof(fp);
+    return ret;
+}
+}
+}
+#endif
+
 void shim::add_cstdio_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     bionic::init_standard_files();
 
@@ -181,8 +199,13 @@ void shim::add_cstdio_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"pclose", pclose},
         {"clearerr", AutoArgRewritten(::clearerr)},
         {"feof", AutoArgRewritten(::feof)},
+#ifdef _WIN32
+        {"fseek", AutoArgRewritten(::fseeko64)},
+        {"ftell", AutoArgRewritten(::ftello64)},
+#else
         {"fseek", AutoArgRewritten(::fseek)},
         {"ftell", AutoArgRewritten(::ftell)},
+#endif
         {"fseeko", fseeko},
         {"ftello", ftello},
         {"ferror", AutoArgRewritten(::ferror)},
@@ -202,6 +225,11 @@ void shim::add_cstdio_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"vfprintf", AutoArgRewritten(::vfprintf)},
         {"fscanf", fscanf},
         {"vfscanf", vfscanf},
+#elif defined(_WIN32)
+        {"fprintf", abi::va_wrap(winvab::vfprintf)},
+        {"vfprintf", winvab::vfprintf},
+        {"fscanf", abi::va_wrap(winvab::vfscanf)},
+        {"vfscanf", winvab::vfscanf},
 #endif
         {"getc", AutoArgRewritten(::getc)},
         {"getc_unlocked", AutoArgRewritten(::getc_unlocked)},
@@ -243,6 +271,23 @@ void shim::add_cstdio_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"sscanf", ::sscanf},
         {"vscanf", ::vscanf},
         {"vsscanf", ::vsscanf},
+#elif defined(_WIN32)
+        {"printf", abi::va_wrap(winva::vprintf)},
+        {"vprintf", winva::vprintf},
+        {"sprintf", abi::va_wrap(winva::vsprintf)},
+        {"vsprintf", winva::vsprintf},
+        {"asprintf", abi::va_wrap(winva::vasprintf)},
+        {"vasprintf", winva::vasprintf},
+        {"snprintf", abi::va_wrap(winva::vsnprintf)},
+        {"vsnprintf", winva::vsnprintf},
+        {"__vsnprintf_chk", winva::__vsnprintf_chk},
+        {"__snprintf_chk", abi::va_wrap(winva::__vsnprintf_chk)},
+        {"__vsprintf_chk", winva::__vsprintf_chk},
+        {"__sprintf_chk", abi::va_wrap(winva::__vsprintf_chk)},
+        {"scanf", abi::va_wrap(winva::vscanf)},
+        {"vscanf", winva::vscanf},
+        {"sscanf", abi::va_wrap(winva::vsscanf)},
+        {"vsscanf", winva::vsscanf},
 #endif
         {"perror", ::perror},
 

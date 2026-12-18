@@ -19,6 +19,8 @@ namespace abi {
 struct sysv_regs { uint64_t gp[6]; uint64_t fp[8]; const uint64_t *stack; uint64_t ret_gp; uint64_t ret_fp; };
 struct ms_regs { uint64_t gp[4]; uint64_t fp[4]; const uint64_t *stack; uint64_t ret_gp; uint64_t ret_fp; };
 
+struct sysv_va { uint32_t gp_offset; uint32_t fp_offset; void *overflow; void *reg_save; };
+
 struct stub_ctx {
     void (SHIM_MS_ABI *dispatch)(stub_ctx *, void *);
     void *target;
@@ -173,6 +175,39 @@ template <typename R, typename... A> void *wrap_fwd(R (SHIM_MS_ABI *fn)(A..., ..
         auto *ctx = new stub_ctx{&fwd_dispatch_va<R, A...>, reinterpret_cast<void *>(fn)};
         return make_stub(false, ctx);
     }
+}
+
+template <typename... A, size_t... I>
+void va_fill(std::tuple<A...> &t, sysv_cursor &cur, std::index_sequence<I...>) {
+    ((std::get<I>(t) = sysv_next<std::tuple_element_t<I, std::tuple<A...>>>(cur)), ...);
+}
+
+template <typename R, typename... A>
+void SHIM_MS_ABI fwd_dispatch_vt(stub_ctx *c, void *rp) {
+    constexpr size_t N = sizeof...(A);
+    static_assert(N >= 1, "va function needs a trailing sysv_va pointer");
+    static_assert(std::is_same_v<std::tuple_element_t<N - 1, std::tuple<A...>>, sysv_va *>, "last parameter must be sysv_va*");
+    auto *r = static_cast<sysv_regs *>(rp);
+    sysv_cursor cur{r};
+    std::tuple<A...> t{};
+    va_fill(t, cur, std::make_index_sequence<N - 1>{});
+    alignas(16) unsigned char save[176] = {};
+    for (int i = 0; i < 6; i++)
+        std::memcpy(save + 8 * i, &r->gp[i], 8);
+    for (int i = 0; i < 8; i++)
+        std::memcpy(save + 48 + 16 * i, &r->fp[i], 8);
+    sysv_va tag{static_cast<uint32_t>(cur.gp * 8), static_cast<uint32_t>(48 + cur.fp * 16),
+                const_cast<uint64_t *>(r->stack + cur.st), save};
+    std::get<N - 1>(t) = &tag;
+    if constexpr (std::is_void_v<R>)
+        call_host<R, A...>(c->target, t, std::index_sequence_for<A...>{});
+    else
+        store_ret<R>(r, call_host<R, A...>(c->target, t, std::index_sequence_for<A...>{}));
+}
+
+template <typename R, typename... A> void *va_wrap(R (SHIM_MS_ABI *fn)(A...)) {
+    auto *ctx = new stub_ctx{&fwd_dispatch_vt<R, A...>, reinterpret_cast<void *>(fn)};
+    return make_stub(false, ctx);
 }
 
 }

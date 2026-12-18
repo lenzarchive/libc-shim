@@ -288,7 +288,7 @@ void shim::add_ioctl_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 
 void shim::add_fcntl_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     list.insert(list.end(), {
-#if LIBC_SHIM_DEFINE_VARIADIC
+#if LIBC_SHIM_DEFINE_VARIADIC || defined(_WIN32)
         {"open", open},
         {"openat", openat},
 #else

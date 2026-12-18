@@ -14,6 +14,10 @@
 #include "stat.h"
 #include "file_misc.h"
 #include "sysconf.h"
+#ifdef _WIN32
+#include "win32/va.h"
+#include "win32/time_win.h"
+#endif
 #include "system_properties.h"
 #include "sched.h"
 #include <cmath>
@@ -243,6 +247,16 @@ static int my_clock_getres(bionic::clock_type clock, struct timespec *ts) {
     return ::clock_getres(bionic::to_host_clock_type(clock), ts);
 }
 
+#ifdef _WIN32
+int shim::clock_gettime(bionic::clock_type clock, struct timespec *ts) {
+    struct timespec h;
+    int ret = ::clock_gettime(bionic::to_host_clock_type(clock), &h);
+    int64_t *out = (int64_t *) ts;
+    out[0] = (int64_t) h.tv_sec;
+    out[1] = (int64_t) h.tv_nsec;
+    return ret;
+}
+#else
 int shim::clock_gettime(bionic::clock_type clock, struct timespec *ts) {
 #if defined(__APPLE__) && __MAC_OS_X_VERSION_MIN_REQUIRED < 101200
     if(::clock_gettime != NULL) {
@@ -267,6 +281,7 @@ int shim::clock_gettime(bionic::clock_type clock, struct timespec *ts) {
     }
 #endif
 }
+#endif
 
 bionic::mallinfo shim::mallinfo() {
     return { .ordblks = 8000000, .usmblks= 8000000, .fordblks= 8000000 };
@@ -611,13 +626,22 @@ void shim::add_stdlib_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 
         {"atof", ARMHFREWRITE(atof)},
         {"atoi", atoi},
+#ifdef _WIN32
+        {"atol", ::atoll},
+#else
         {"atol", atol},
+#endif
         {"atoll", atoll},
         {"strtod", ARMHFREWRITE(WithErrnoUpdate(strtod))},
         {"strtof", ARMHFREWRITE(WithErrnoUpdate(strtof))},
         {"strtold", ARMHFREWRITE(WithErrnoUpdate(strtold))},
+#ifdef _WIN32
+        {"strtol", WithErrnoUpdate(::strtoll)},
+        {"strtoul", WithErrnoUpdate(::strtoull)},
+#else
         {"strtol", WithErrnoUpdate(strtol)},
         {"strtoul", WithErrnoUpdate(strtoul)},
+#endif
         {"strtoul_l", WithErrnoUpdate(strtoul_l)},
         {"strtoq", WithErrnoUpdate(strtoq)},
         {"strtouq", WithErrnoUpdate(strtouq)},
@@ -728,6 +752,22 @@ void shim::add_time_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"clock", ::clock},
         {"time", ::time},
         {"difftime", ::difftime},
+#ifdef _WIN32
+        {"mktime", wintm::mktime},
+        {"timegm", wintm::timegm},
+        {"strftime", wintm::strftime},
+        {"strptime", ::strptime},
+        {"strftime_l", wintm::strftime_l},
+        {"strptime_l", ::strptime_l},
+        {"gmtime", wintm::gmtime},
+        {"gmtime_r", wintm::gmtime_r},
+        {"localtime", wintm::localtime},
+        {"localtime_r", wintm::localtime_r},
+        {"asctime", wintm::asctime},
+        {"ctime", ::ctime},
+        {"asctime_r", wintm::asctime_r},
+        {"ctime_r", ::ctime_r},
+#else
         {"mktime", ::mktime},
         {"strftime", ::strftime},
         {"strptime", ::strptime},
@@ -741,6 +781,7 @@ void shim::add_time_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"ctime", ::ctime},
         {"asctime_r", ::asctime_r},
         {"ctime_r", ::ctime_r},
+#endif
         {"tzname", ::tzname},
         {"tzset", ::tzset},
 #ifndef HAS_ARC4RANDOM_BUF
@@ -843,7 +884,7 @@ void shim::add_unistd_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"sync", WithErrnoUpdate(::sync)},
         {"getpagesize", ::getpagesize},
         {"getdtablesize", ::getdtablesize},
-#if LIBC_SHIM_DEFINE_VARIADIC
+#if LIBC_SHIM_DEFINE_VARIADIC || defined(_WIN32)
         {"syscall", fakesyscall},
 #endif
         {"getrandom", getrandom},
@@ -1057,8 +1098,13 @@ void shim::add_wchar_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"mbsnrtowcs", ::mbsnrtowcs},
         {"wcsnrtombs", ::wcsnrtombs},
         {"mbrlen", mbrlen},
+#ifdef _WIN32
+        {"wcstol", wcstoll},
+        {"wcstoul", wcstoull},
+#else
         {"wcstol", wcstol},
         {"wcstoul", wcstoul},
+#endif
         {"wcstoll", wcstoll},
         {"wcstoull", wcstoull},
         {"wcstof", wcstof},
