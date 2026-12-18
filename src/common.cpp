@@ -17,6 +17,7 @@
 #ifdef _WIN32
 #include "win32/va.h"
 #include "win32/time_win.h"
+#include "win32/fdops.h"
 #endif
 #include "system_properties.h"
 #include "sched.h"
@@ -833,15 +834,24 @@ void shim::add_unistd_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"access", WithErrnoUpdate(IOREWRITE1(::access))},
         {"lseek", WithErrnoUpdate(::lseek)},
         {"lseek64", WithErrnoUpdate(::_lseek64)},
+#ifdef _WIN32
+        {"close", WithErrnoUpdate(winfd::close)},
+        {"read", WithErrnoUpdate(winfd::read)},
+#else
         {"close", WithErrnoUpdate(::close)},
         {"read", WithErrnoUpdate(::read)},
+#endif
         {"__pread_chk", abort},
         {"__pread64_chk", abort},
         {"__read_chk", __read_chk},
         {"__write_chk", __write_chk},
         {"__recvfrom_chk", __recvfrom_chk},
         {"__sendto_chk", __sendto_chk},
+#ifdef _WIN32
+        {"write", WithErrnoUpdate(winfd::write)},
+#else
         {"write", WithErrnoUpdate(::write)},
+#endif
         {"pipe", WithErrnoUpdate(::pipe)},
         {"alarm", WithErrnoUpdate(::alarm)},
         {"sleep", WithErrnoUpdate(::sleep)},

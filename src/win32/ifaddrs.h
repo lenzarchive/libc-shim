@@ -1,6 +1,24 @@
 #pragma once
 #include <winsock2.h>
 #include <errno.h>
+#ifndef IFF_UP
+#define IFF_UP 0x1
+#endif
+#ifndef IFF_BROADCAST
+#define IFF_BROADCAST 0x2
+#endif
+#ifndef IFF_LOOPBACK
+#define IFF_LOOPBACK 0x8
+#endif
+#ifndef IFF_POINTOPOINT
+#define IFF_POINTOPOINT 0x10
+#endif
+#ifndef IFF_RUNNING
+#define IFF_RUNNING 0x40
+#endif
+#ifndef IFF_MULTICAST
+#define IFF_MULTICAST 0x1000
+#endif
 struct ifaddrs {
     struct ifaddrs* ifa_next;
     char* ifa_name;
@@ -10,5 +28,5 @@ struct ifaddrs {
     struct sockaddr* ifa_broadaddr;
     void* ifa_data;
 };
-static inline int getifaddrs(struct ifaddrs** p) { errno = ENOSYS; return -1; }
-static inline void freeifaddrs(struct ifaddrs* p) {}
+int getifaddrs(struct ifaddrs** p);
+void freeifaddrs(struct ifaddrs* p);

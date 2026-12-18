@@ -1,4 +1,7 @@
 #include "errno.h"
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
 
 #include <cerrno>
 #include <cstring>
@@ -21,12 +24,64 @@ int shim::strerror_r(int err, char* buf, size_t len) {
 
 thread_local int shim::bionic::errno_value;
 
+#ifdef _WIN32
+static int wsa_to_bionic(int w) {
+    switch (w) {
+        case WSAEINTR: return 4;
+        case WSAEBADF: return 9;
+        case WSAEACCES: return 13;
+        case WSAEFAULT: return 14;
+        case WSAEINVAL: return 22;
+        case WSAEMFILE: return 24;
+        case WSAEWOULDBLOCK: return 11;
+        case WSAEINPROGRESS: return 115;
+        case WSAEALREADY: return 114;
+        case WSAENOTSOCK: return 88;
+        case WSAEDESTADDRREQ: return 89;
+        case WSAEMSGSIZE: return 90;
+        case WSAEPROTOTYPE: return 91;
+        case WSAENOPROTOOPT: return 92;
+        case WSAEPROTONOSUPPORT: return 93;
+        case WSAESOCKTNOSUPPORT: return 94;
+        case WSAEOPNOTSUPP: return 95;
+        case WSAEPFNOSUPPORT: return 96;
+        case WSAEAFNOSUPPORT: return 97;
+        case WSAEADDRINUSE: return 98;
+        case WSAEADDRNOTAVAIL: return 99;
+        case WSAENETDOWN: return 100;
+        case WSAENETUNREACH: return 101;
+        case WSAENETRESET: return 102;
+        case WSAECONNABORTED: return 103;
+        case WSAECONNRESET: return 104;
+        case WSAENOBUFS: return 105;
+        case WSAEISCONN: return 106;
+        case WSAENOTCONN: return 107;
+        case WSAESHUTDOWN: return 108;
+        case WSAETIMEDOUT: return 110;
+        case WSAECONNREFUSED: return 111;
+        case WSAEHOSTDOWN: return 112;
+        case WSAEHOSTUNREACH: return 113;
+        default: return 5;
+    }
+}
+#endif
+
 void shim::bionic::update_errno() {
+#ifdef _WIN32
+    int w = WSAGetLastError();
+    if (w >= 10000 && w < 12000) {
+        errno_value = wsa_to_bionic(w);
+        return;
+    }
+#endif
     errno_value = translate_errno_from_host(errno);
 }
 
 void shim::bionic::sync_errno() {
     errno = translate_errno_to_host(errno_value);
+#ifdef _WIN32
+    WSASetLastError(0);
+#endif
 }
 
 int *shim::bionic::get_errno() {

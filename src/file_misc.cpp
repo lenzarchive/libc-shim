@@ -16,6 +16,9 @@
 #include "errno.h"
 #include "iorewrite.h"
 #include "variadic.h"
+#ifdef _WIN32
+#include "win32/fdops.h"
+#endif
 
 using namespace shim;
 
@@ -320,15 +323,26 @@ void shim::add_poll_select_shimmed_symbols(std::vector<shim::shimmed_symbol> &li
 
 void shim::add_epoll_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     list.insert(list.end(), {
+#ifdef _WIN32
+        {"epoll_create", WithErrnoUpdate(winfd::epoll_create)},
+        {"epoll_create1", WithErrnoUpdate(winfd::epoll_create1)},
+        {"epoll_ctl", WithErrnoUpdate(winfd::epoll_ctl)},
+        {"epoll_wait", WithErrnoUpdate(winfd::epoll_wait)},
+#else
         {"epoll_create", WithErrnoUpdate(epoll_create)},
         {"epoll_create1", WithErrnoUpdate(epoll_create1)},
         {"epoll_ctl", WithErrnoUpdate(epoll_ctl)},
         {"epoll_wait", WithErrnoUpdate(epoll_wait)},
+#endif
     });
 }
 
 void shim::add_eventfd_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     list.insert(list.end(), {
+#ifdef _WIN32
+        {"eventfd", WithErrnoUpdate(winfd::eventfd)},
+#else
         {"eventfd", WithErrnoUpdate(eventfd)},
+#endif
     });
 }
