@@ -103,3 +103,68 @@ SHIM_CTYPE_L(isupper)
 SHIM_CTYPE_L(isxdigit)
 SHIM_CTYPE_L(tolower)
 SHIM_CTYPE_L(toupper)
+#include <winsock2.h>
+#include <windows.h>
+#include <string.h>
+typedef unsigned int uid_t;
+typedef unsigned int gid_t;
+static inline ssize_t pread(int fd, void* buf, size_t n, off_t off) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    OVERLAPPED ov = {0};
+    ov.Offset = (DWORD)((uint64_t)off & 0xffffffffu);
+    ov.OffsetHigh = (DWORD)((uint64_t)off >> 32);
+    DWORD r = 0;
+    if (!ReadFile(h, buf, (DWORD)n, &r, &ov)) {
+        if (GetLastError() == ERROR_HANDLE_EOF) return 0;
+        errno = EIO;
+        return -1;
+    }
+    return (ssize_t)r;
+}
+static inline ssize_t pwrite(int fd, const void* buf, size_t n, off_t off) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    OVERLAPPED ov = {0};
+    ov.Offset = (DWORD)((uint64_t)off & 0xffffffffu);
+    ov.OffsetHigh = (DWORD)((uint64_t)off >> 32);
+    DWORD w = 0;
+    if (!WriteFile(h, buf, (DWORD)n, &w, &ov)) { errno = EIO; return -1; }
+    return (ssize_t)w;
+}
+static inline int fsync(int fd) { return _commit(fd); }
+static inline int fdatasync(int fd) { return _commit(fd); }
+static inline void sync(void) {}
+static inline int getpagesize(void) { return 4096; }
+static inline int getdtablesize(void) { return 2048; }
+static inline int lockf(int fd, int cmd, off_t len) { errno = ENOSYS; return -1; }
+static inline long pathconf(const char* p, int n) { errno = ENOSYS; return -1; }
+static inline ssize_t readlink(const char* p, char* b, size_t n) { errno = ENOSYS; return -1; }
+static inline int symlink(const char* a, const char* b) { errno = ENOSYS; return -1; }
+static inline int setuid(uid_t u) { return 0; }
+static inline int setgid(gid_t g) { return 0; }
+static inline int seteuid(uid_t u) { return 0; }
+static inline int setegid(gid_t g) { return 0; }
+static inline int setreuid(uid_t r, uid_t e) { return 0; }
+static inline int setregid(gid_t r, gid_t e) { return 0; }
+static inline char* strsignal(int s) { return (char*)"Unknown signal"; }
+static inline char* strsep(char** sp, const char* d) {
+    char* s = *sp;
+    if (!s) return NULL;
+    char* e = s + strcspn(s, d);
+    if (*e) { *e = 0; *sp = e + 1; } else *sp = NULL;
+    return s;
+}
+static inline void* memmem(const void* h, size_t hl, const void* n, size_t nl) {
+    if (!nl) return (void*)h;
+    if (hl < nl) return NULL;
+    const char* p = (const char*)h;
+    for (size_t i = 0; i + nl <= hl; i++)
+        if (p[i] == ((const char*)n)[0] && memcmp(p + i, n, nl) == 0) return (void*)(p + i);
+    return NULL;
+}
+static inline int strcoll_l(const char* a, const char* b, void* l) { return strcoll(a, b); }
+static inline size_t strxfrm_l(char* d, const char* s, size_t n, void* l) { return strxfrm(d, s, n); }
+static inline int bcmp(const void* a, const void* b, size_t n) { return memcmp(a, b, n); }
+static inline void bcopy(const void* s, void* d, size_t n) { memmove(d, s, n); }
+static inline void bzero(void* d, size_t n) { memset(d, 0, n); }
+static inline int ffs(int i) { return __builtin_ffs(i); }
+static inline char* index(const char* s, int c) { return strchr((char*)s, c); }

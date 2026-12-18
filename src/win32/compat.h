@@ -1,5 +1,8 @@
 #pragma once
 #ifdef _WIN32
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
 #if defined(_WIN64) && !defined(__LP64__)
 #define __LP64__ 1
 #endif

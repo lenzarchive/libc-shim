@@ -717,8 +717,8 @@ void shim::add_time_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     setenv("TZ", buf, true);
 
     tzset();
-#endif
     localtime_r(&cur, &t);
+#endif
 
     list.insert(list.end(), {
         /* sys/time.h */
