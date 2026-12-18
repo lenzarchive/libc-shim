@@ -723,9 +723,9 @@ ssize_t shim::recvfrom(int sockfd, void *buf, size_t len, int flags, bionic::soc
     if (flags != 0 && flags != 0x4000) /* MSG_NOSIGNAL */
         handle_runtime_error("recvfrom with unsupported flags %d", flags);
     if (addr == nullptr)
-        return ::recvfrom(sockfd, buf, len, flags == 0x4000 ? MSG_NOSIGNAL : 0, nullptr, nullptr);
+        return ::recvfrom(sockfd, (char*)buf, len, flags == 0x4000 ? MSG_NOSIGNAL : 0, nullptr, nullptr);
     detail::sockaddr_out haddr;
-    int ret = ::recvfrom(sockfd, buf, len, flags == 0x4000 ? MSG_NOSIGNAL : 0, haddr.ptr(), &haddr.len);
+    int ret = ::recvfrom(sockfd, (char*)buf, len, flags == 0x4000 ? MSG_NOSIGNAL : 0, haddr.ptr(), &haddr.len);
     if (ret >= 0)
         haddr.apply(addr, addrlen);
         return ret;
