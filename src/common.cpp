@@ -1142,7 +1142,15 @@ void shim::add_locale_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 
 void shim::add_setjmp_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     list.insert(list.end(), {
-#ifdef USE_BIONIC_SETJMP
+#if defined(_WIN32)
+        {"setjmp", (void*) shim::abi::shim_sysv_setjmp},
+        {"_setjmp", (void*) shim::abi::shim_sysv_setjmp},
+        {"sigsetjmp", (void*) shim::abi::shim_sysv_setjmp},
+        {"__sigsetjmp", (void*) shim::abi::shim_sysv_setjmp},
+        {"longjmp", (void*) shim::abi::shim_sysv_longjmp},
+        {"_longjmp", (void*) shim::abi::shim_sysv_longjmp},
+        {"siglongjmp", (void*) shim::abi::shim_sysv_longjmp},
+#elif defined(USE_BIONIC_SETJMP)
         {"setjmp", bionic_setjmp},
         {"longjmp", bionic_longjmp},
 #else

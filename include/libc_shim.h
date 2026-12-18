@@ -3,6 +3,9 @@
 #include <vector>
 #include <string>
 #include <cstdint>
+#ifdef _WIN32
+#include "libc_shim_abi.h"
+#endif
 
 namespace shim {
 
@@ -15,11 +18,19 @@ namespace shim {
 
         template <typename Ret, typename ...Args>
         shimmed_symbol(const char *name, Ret (*ptr)(Args...))
+#ifdef _WIN32
+            : name(name), value(abi::wrap_fwd<Ret, Args...>(ptr)) {}
+#else
             : name(name), value((void*) ptr) {}
+#endif
 
         template <typename Ret, typename ...Args>
         shimmed_symbol(const char *name, Ret (*ptr)(Args..., ...))
+#ifdef _WIN32
+                : name(name), value(abi::wrap_fwd<Ret, Args...>(ptr)) {}
+#else
                 : name(name), value((void*) ptr) {}
+#endif
     };
 
     std::vector<shimmed_symbol> get_shimmed_symbols();
