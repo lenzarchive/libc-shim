@@ -1,0 +1,24 @@
+#pragma once
+#include <stddef.h>
+#include <sys/types.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+struct dirent {
+    unsigned long long d_ino;
+    long long d_off;
+    unsigned short d_reclen;
+    unsigned char d_type;
+    char d_name[260];
+};
+typedef struct win_DIR DIR;
+#define DT_UNKNOWN 0
+#define DT_DIR 4
+#define DT_REG 8
+DIR* opendir(const char* path);
+struct dirent* readdir(DIR* d);
+int closedir(DIR* d);
+void rewinddir(DIR* d);
+#ifdef __cplusplus
+}
+#endif

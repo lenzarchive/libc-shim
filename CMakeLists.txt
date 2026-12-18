@@ -41,3 +41,10 @@ check_cxx_source_compiles("
 if(NOT HAVE_ATOMICS_WITHOUT_LIB)
     target_link_libraries(libc-shim PRIVATE atomic)
 endif()
+
+if(WIN32)
+    target_include_directories(libc-shim BEFORE PRIVATE src/win32)
+    target_sources(libc-shim PRIVATE src/win32/dirent_win.cpp)
+    target_compile_options(libc-shim PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/src/win32/compat.h)
+    target_link_libraries(libc-shim PRIVATE ws2_32)
+endif()
