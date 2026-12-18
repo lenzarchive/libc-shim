@@ -77,7 +77,7 @@ bionic::file_status_flags bionic::from_host_file_status_flags(int flags) {
 #ifdef _WIN32
 int shim::ioctl(int fd, bionic::ioctl_index cmd, void *arg) {
     if (cmd == bionic::ioctl_index::FILE_NBIO) {
-        u_long v = *(int *) arg;
+        __ms_u_long v = *(int *) arg;
         return ::ioctlsocket((SOCKET) fd, FIONBIO, &v);
     }
     errno = ENOSYS;

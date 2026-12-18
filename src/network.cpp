@@ -361,15 +361,26 @@ int shim::socket(bionic::af_family domain, bionic::socktype type, bionic::ipprot
 }
 
 int shim::socketpair(bionic::af_family domain, bionic::socktype type, bionic::ipproto proto, int sv[2]) {
+#ifdef _WIN32
+    errno = ENOSYS;
+    return -1;
+#else
     return ::socketpair(
         bionic::to_host_af_family(domain),
         bionic::to_host_socktype(type),
         bionic::to_host_ipproto(proto),
         sv);
+#endif
 }
 
 int *shim::__get_h_errno(void) {
+#ifdef _WIN32
+    static thread_local int win_h_errno;
+    win_h_errno = WSAGetLastError();
+    return &win_h_errno;
+#else
     return &h_errno;
+#endif
 }
 
 int shim::getaddrinfo(const char *node, const char *service, const bionic::addrinfo *hints, bionic::addrinfo **res) {
@@ -594,7 +605,7 @@ int shim::connect(int sockfd, const bionic::sockaddr *addr, socklen_t addrlen) {
 
 ssize_t shim::send(int sockfd, const void *buf, size_t len, int flags) {
     detail::sock_send_flags hflags (sockfd, flags);
-    return ::send(sockfd, buf, len, hflags.flags);
+    return ::send(sockfd, (const char*)buf, len, hflags.flags);
 }
 
 ssize_t shim::sendmsg(int sockfd, const msghdr *data, int flags) {
@@ -621,7 +632,7 @@ ssize_t shim::recv(int sockfd, void *buf, size_t len, int flags) {
     if(flags & 2) {
         nflags |= MSG_PEEK;
     }
-    return ::recv(sockfd, buf, len, nflags);
+    return ::recv(sockfd, (char*)buf, len, nflags);
 }
 
 ssize_t shim::recvmsg(int sockfd, struct msghdr *data, int flags) {
@@ -705,7 +716,7 @@ int shim::recvmmsg(int sockfd, struct mmsghdr *msgvec, unsigned int vlen, int fl
 ssize_t shim::sendto(int sockfd, const void *buf, size_t len, int flags, const bionic::sockaddr *addr, socklen_t addrlen) {
     detail::sockaddr_in haddr (addr, addrlen);
     detail::sock_send_flags hflags (sockfd, flags);
-    return ::sendto(sockfd, buf, len, hflags.flags, haddr.ptr(), haddr.len);
+    return ::sendto(sockfd, (const char*)buf, len, hflags.flags, haddr.ptr(), haddr.len);
 }
 
 ssize_t shim::recvfrom(int sockfd, void *buf, size_t len, int flags, bionic::sockaddr *addr, socklen_t *addrlen) {
@@ -753,11 +764,11 @@ int shim::accept4(int sockfd, shim::bionic::sockaddr *addr, socklen_t *addrlen, 
 }
 
 int shim::getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen) {
-    return ::getsockopt(sockfd, bionic::to_host_sockopt_level(level), bionic::to_host_sockopt(level, optname), optval, optlen);
+    return ::getsockopt(sockfd, bionic::to_host_sockopt_level(level), bionic::to_host_sockopt(level, optname), (char*)optval, optlen);
 }
 
 int shim::setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen) {
-    return ::setsockopt(sockfd, bionic::to_host_sockopt_level(level), bionic::to_host_sockopt(level, optname), optval, optlen);
+    return ::setsockopt(sockfd, bionic::to_host_sockopt_level(level), bionic::to_host_sockopt(level, optname), (const char*)optval, optlen);
 }
 
 int shim::shutdown(int sockfd, int how) {

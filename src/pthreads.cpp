@@ -223,8 +223,10 @@ int shim::pthread_getattr_np(pthread_t th, pthread_attr_t* attr) {
     attr->stack_base = (void*)((intptr_t)stackaddr - stacksize);
     attr->stack_size = stacksize;
 #elif defined(_WIN32)
-    ULONG_PTR lo = 0, hi = 0;
-    GetCurrentThreadStackLimits(&lo, &hi);
+    MEMORY_BASIC_INFORMATION mbi;
+    VirtualQuery(&mbi, &mbi, sizeof(mbi));
+    uintptr_t lo = (uintptr_t) mbi.AllocationBase;
+    uintptr_t hi = (uintptr_t) ((NT_TIB *) NtCurrentTeb())->StackBase;
     pthread_attr_init(attr);
     attr->stack_base = (void*)lo;
     attr->stack_size = (size_t)(hi - lo);

@@ -15,7 +15,7 @@
 #include <arpa/inet.h>
 #endif
 
-#if defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(_WIN32)
 struct mmsghdr {
     struct msghdr msg_hdr;
     unsigned int msg_len;
