@@ -48,7 +48,7 @@ static void test_printf() {
     if (!f) return;
     char b[160] = {};
     int n = f(b, sizeof(b), "%d|%s|%.2f|%ld|%lu|%c", 42, "hi", 3.14159, 5000000000LL, 6000000000ULL, 'z');
-    CHECK(n == 33);
+    CHECK(n == 34);
     CHECK(std::string(b) == "42|hi|3.14|5000000000|6000000000|z");
     auto sc = sym<int (SV *)(const char *, const char *, ...)>("sscanf");
     if (!sc) return;

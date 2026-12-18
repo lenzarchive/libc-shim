@@ -16,24 +16,44 @@ jobs:
           repository: lenzarchive/logger
           ref: windows-port
           path: logger
+      - uses: actions/checkout@v4
+        with:
+          repository: lenzarchive/mcpelauncher-linker
+          ref: windows-port
+          path: mcpelauncher-linker
+          submodules: true
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
-      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nadd_subdirectory(logger)\nadd_subdirectory(libc-shim)\n' > CMakeLists.txt
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-zlib
+      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nadd_subdirectory(logger)\nadd_subdirectory(mcpelauncher-linker)\nadd_subdirectory(libc-shim)\n' > CMakeLists.txt
       - run: set -o pipefail; cmake -S . -B build -G Ninja 2>&1 | tee build.log
       - run: set -o pipefail; cmake --build build -- -k 0 2>&1 | tee -a build.log
-      - run: set -o pipefail; timeout 60 ./build/libc-shim/libc-shim-test.exe 2>&1 | tee -a build.log
-        timeout-minutes: 2
+      - if: always()
+        timeout-minutes: 4
+        run: |
+          rc=0
+          for t in libc-shim-test libc-shim-linker-test; do
+            f=build/libc-shim/$t.exe
+            if [ -f "$f" ]; then
+              timeout 60 "$f" 2>&1 | tee -a build.log
+              [ "${PIPESTATUS[0]}" = 0 ] || rc=1
+            fi
+          done
+          exit $rc
+      - if: always()
+        run: |
+          r=$(grep -o 'TESTCRASH rva=0x[0-9a-f]*' build.log | head -1 | sed 's/.*rva=//')
+          if [ -n "$r" ]; then echo "TESTFAIL at $(addr2line -f -C -e build/libc-shim/libc-shim-linker-test.exe $(printf '0x%x' $((0x140000000 + r))) | tr '\n' ' ')" | tee -a build.log; fi
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '11,20p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '11,20p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '21,30p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '21,30p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '31,40p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '31,40p' | while IFS= read -r l; do echo "::error::$l"; done

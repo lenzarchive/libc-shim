@@ -1,0 +1,95 @@
+#include <libc_shim.h>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <windows.h>
+#include "libtest_so.h"
+
+#define SV __attribute__((sysv_abi))
+
+extern "C" {
+void *__loader_dlopen(const char *filename, int flags, const void *caller_addr);
+void *__loader_dlsym(void *handle, const char *symbol, const void *caller_addr);
+char *__loader_dlerror();
+int __loader_dlclose(void *handle);
+}
+
+namespace linker {
+void init();
+void *load_library(const char *name, const std::unordered_map<std::string, void *> &symbols);
+}
+
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("TESTFAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+#define STEP(s) printf("TESTSTEP %s\n", s)
+
+static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
+    HMODULE self = GetModuleHandleA(nullptr);
+    uintptr_t rip = (uintptr_t) e->ExceptionRecord->ExceptionAddress;
+    uintptr_t base = (uintptr_t) self;
+    printf("TESTFAIL crash code=0x%lx rip=0x%llx", (unsigned long) e->ExceptionRecord->ExceptionCode, (unsigned long long) rip);
+    if (rip >= base && rip < base + 0x10000000)
+        printf(" TESTCRASH rva=0x%llx", (unsigned long long) (rip - base));
+    if (e->ExceptionRecord->NumberParameters >= 2)
+        printf(" info0=%llu addr=0x%llx", (unsigned long long) e->ExceptionRecord->ExceptionInformation[0], (unsigned long long) e->ExceptionRecord->ExceptionInformation[1]);
+    printf("\n");
+    fflush(stdout);
+    ExitProcess(3);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    SetUnhandledExceptionFilter(on_crash);
+    try {
+        FILE *f = fopen("libtest.so", "wb");
+        CHECK(f != nullptr);
+        if (!f)
+            return 1;
+        fwrite(libtest_so, 1, sizeof(libtest_so), f);
+        fclose(f);
+        STEP("symbols");
+        std::unordered_map<std::string, void *> syms;
+        for (auto &s : shim::get_shimmed_symbols())
+            syms[s.name] = s.value;
+        printf("TESTSTEP symbols=%zu\n", syms.size());
+        STEP("linker_init");
+        linker::init();
+        STEP("load_libc");
+        linker::load_library("libc.so", syms);
+        STEP("dlopen");
+        void *h = __loader_dlopen("./libtest.so", 2, nullptr);
+        if (!h) {
+            const char *err = __loader_dlerror();
+            printf("TESTFAIL dlopen: %s\n", err ? err : "(null)");
+            return 2;
+        }
+        STEP("dlsym");
+        auto entry = (int (SV *)()) __loader_dlsym(h, "test_entry", nullptr);
+        auto ctor = (int (SV *)()) __loader_dlsym(h, "get_ctor", nullptr);
+        CHECK(entry != nullptr && ctor != nullptr);
+        if (ctor) {
+            STEP("call_get_ctor");
+            CHECK(ctor() == 7);
+        }
+        if (entry) {
+            STEP("call_entry");
+            int r = entry();
+            printf("TESTSTEP entry=%d\n", r);
+            CHECK(r == 0);
+        }
+        STEP("dlclose");
+        CHECK(__loader_dlclose(h) == 0);
+    } catch (const std::exception &e) {
+        printf("TESTFAIL exception: %s\n", e.what());
+        fails++;
+    }
+    if (fails)
+        printf("TESTFAIL total %d\n", fails);
+    else
+        printf("TESTOK linker\n");
+    return fails != 0;
+}
