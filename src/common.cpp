@@ -702,6 +702,7 @@ void shim::add_math_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 }
 
 void shim::add_time_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
+#ifndef _WIN32
     // Europe/Dublin xal sdk problem, clear out region
     tm t;
     time_t cur = time(nullptr);
@@ -716,6 +717,7 @@ void shim::add_time_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     setenv("TZ", buf, true);
 
     tzset();
+#endif
     localtime_r(&cur, &t);
 
     list.insert(list.end(), {

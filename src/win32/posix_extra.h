@@ -59,3 +59,47 @@ static inline unsigned short* seed48(unsigned short s[3]) {
     return old;
 }
 static inline void lcong48(unsigned short p[7]) { __x48 = __load48(p); }
+#include <io.h>
+#include <fcntl.h>
+#include <ctype.h>
+#include <sys/types.h>
+static inline int link(const char* a, const char* b) { errno = ENOSYS; return -1; }
+static inline pid_t fork(void) { errno = ENOSYS; return -1; }
+static inline pid_t vfork(void) { errno = ENOSYS; return -1; }
+static inline unsigned int getuid(void) { return 1000; }
+static inline unsigned int geteuid(void) { return 1000; }
+static inline unsigned int getgid(void) { return 1000; }
+static inline unsigned int getegid(void) { return 1000; }
+static inline pid_t getppid(void) { return 0; }
+static inline pid_t getpgrp(void) { return (pid_t)_getpid(); }
+static inline int nice(int n) { return 0; }
+static inline int fchdir(int fd) { errno = ENOSYS; return -1; }
+static inline int chown(const char* p, unsigned int u, unsigned int g) { errno = ENOSYS; return -1; }
+static inline int lchown(const char* p, unsigned int u, unsigned int g) { errno = ENOSYS; return -1; }
+static inline int fchown(int fd, unsigned int u, unsigned int g) { errno = ENOSYS; return -1; }
+static inline int pause(void) { errno = ENOSYS; return -1; }
+static inline unsigned int alarm(unsigned int s) { return 0; }
+static inline int pipe(int fds[2]) { return _pipe(fds, 65536, _O_BINARY); }
+static inline pid_t waitpid(pid_t p, int* st, int o) { errno = ECHILD; return -1; }
+static inline char* ctime_r(const time_t* t, char* b) { return ctime_s(b, 26, t) == 0 ? b : NULL; }
+static inline char* asctime_r(const struct tm* t, char* b) { return asctime_s(b, 26, t) == 0 ? b : NULL; }
+static inline struct tm* localtime_r(const time_t* t, struct tm* r) { return localtime_s(r, t) == 0 ? r : NULL; }
+static inline struct tm* gmtime_r(const time_t* t, struct tm* r) { return gmtime_s(r, t) == 0 ? r : NULL; }
+static inline char* strptime(const char* s, const char* f, struct tm* t) { return NULL; }
+static inline char* strptime_l(const char* s, const char* f, struct tm* t, void* l) { return NULL; }
+static inline size_t strftime_l(char* b, size_t n, const char* f, const struct tm* t, void* l) { return strftime(b, n, f, t); }
+#define SHIM_CTYPE_L(n) static inline int n##_l(int c, void* l) { return n(c); }
+SHIM_CTYPE_L(isalnum)
+SHIM_CTYPE_L(isalpha)
+SHIM_CTYPE_L(isblank)
+SHIM_CTYPE_L(iscntrl)
+SHIM_CTYPE_L(isdigit)
+SHIM_CTYPE_L(isgraph)
+SHIM_CTYPE_L(islower)
+SHIM_CTYPE_L(isprint)
+SHIM_CTYPE_L(ispunct)
+SHIM_CTYPE_L(isspace)
+SHIM_CTYPE_L(isupper)
+SHIM_CTYPE_L(isxdigit)
+SHIM_CTYPE_L(tolower)
+SHIM_CTYPE_L(toupper)
