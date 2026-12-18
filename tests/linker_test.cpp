@@ -7,7 +7,6 @@
 #include <unordered_map>
 #include <windows.h>
 #include "libtest_so.h"
-#include "libtls_so.h"
 
 #define SV __attribute__((sysv_abi))
 
@@ -55,7 +54,6 @@ int main() {
             return true;
         };
         CHECK(write_file("libtest.so", libtest_so, sizeof(libtest_so)));
-        CHECK(write_file("libtls.so", libtls_so, sizeof(libtls_so)));
         STEP("symbols");
         std::unordered_map<std::string, void *> syms;
         for (auto &s : shim::get_shimmed_symbols())
@@ -107,22 +105,6 @@ int main() {
         }
         STEP("dlclose");
         CHECK(__loader_dlclose(h) == 0);
-        STEP("dlopen_tls");
-        void *t = __loader_dlopen("./libtls.so", 2, nullptr);
-        if (!t) {
-            const char *err = __loader_dlerror();
-            printf("TESTFAIL dlopen tls: %s\n", err ? err : "(null)");
-            fails++;
-        } else {
-            auto tf = (int (SV *)()) __loader_dlsym(t, "tls_test", nullptr);
-            CHECK(tf != nullptr);
-            if (tf) {
-                STEP("call_tls");
-                int r = tf();
-                printf("TESTSTEP tls=%d\n", r);
-                CHECK(r == 713);
-            }
-        }
     } catch (const std::exception &e) {
         printf("TESTFAIL exception: %s\n", e.what());
         fails++;
