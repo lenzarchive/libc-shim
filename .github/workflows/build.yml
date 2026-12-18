@@ -43,7 +43,7 @@ jobs:
           exit $rc
       - if: always()
         run: |
-          r=$(grep -o 'TESTCRASH rva=0x[0-9a-f]*' build.log | head -1 | sed 's/.*rva=//')
+          r=$(grep -o 'TESTCRASH rva=0x[0-9a-f]*' build.log | head -1 | sed 's/.*rva=//' || true)
           if [ -n "$r" ]; then echo "TESTFAIL at $(addr2line -f -C -e build/libc-shim/libc-shim-linker-test.exe $(printf '0x%x' $((0x140000000 + r))) | tr '\n' ' ')" | tee -a build.log; fi
       - if: always()
         shell: bash

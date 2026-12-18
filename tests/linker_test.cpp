@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <windows.h>
 #include "libtest_so.h"
+#include "libtls_so.h"
 
 #define SV __attribute__((sysv_abi))
 
@@ -45,12 +46,16 @@ int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     SetUnhandledExceptionFilter(on_crash);
     try {
-        FILE *f = fopen("libtest.so", "wb");
-        CHECK(f != nullptr);
-        if (!f)
-            return 1;
-        fwrite(libtest_so, 1, sizeof(libtest_so), f);
-        fclose(f);
+        auto write_file = [](const char *name, const unsigned char *data, size_t n) {
+            FILE *f = fopen(name, "wb");
+            if (!f)
+                return false;
+            fwrite(data, 1, n, f);
+            fclose(f);
+            return true;
+        };
+        CHECK(write_file("libtest.so", libtest_so, sizeof(libtest_so)));
+        CHECK(write_file("libtls.so", libtls_so, sizeof(libtls_so)));
         STEP("symbols");
         std::unordered_map<std::string, void *> syms;
         for (auto &s : shim::get_shimmed_symbols())
@@ -60,6 +65,7 @@ int main() {
         linker::init();
         STEP("load_libc");
         linker::load_library("libc.so", syms);
+        linker::load_library("libm.so", syms);
         STEP("dlopen");
         void *h = __loader_dlopen("./libtest.so", 2, nullptr);
         if (!h) {
@@ -70,7 +76,9 @@ int main() {
         STEP("dlsym");
         auto entry = (int (SV *)()) __loader_dlsym(h, "test_entry", nullptr);
         auto ctor = (int (SV *)()) __loader_dlsym(h, "get_ctor", nullptr);
-        CHECK(entry != nullptr && ctor != nullptr);
+        auto thr = (int (SV *)()) __loader_dlsym(h, "thread_test", nullptr);
+        auto mth = (int (SV *)()) __loader_dlsym(h, "math_test", nullptr);
+        CHECK(entry && ctor && thr && mth);
         if (ctor) {
             STEP("call_get_ctor");
             CHECK(ctor() == 7);
@@ -81,8 +89,36 @@ int main() {
             printf("TESTSTEP entry=%d\n", r);
             CHECK(r == 0);
         }
+        if (mth) {
+            STEP("call_math");
+            int r = mth();
+            printf("TESTSTEP math=%d\n", r);
+            CHECK(r == 0);
+        }
+        if (thr) {
+            STEP("call_thread");
+            int r = thr();
+            printf("TESTSTEP thread=%d\n", r);
+            CHECK(r == 0);
+        }
         STEP("dlclose");
         CHECK(__loader_dlclose(h) == 0);
+        STEP("dlopen_tls");
+        void *t = __loader_dlopen("./libtls.so", 2, nullptr);
+        if (!t) {
+            const char *err = __loader_dlerror();
+            printf("TESTFAIL dlopen tls: %s\n", err ? err : "(null)");
+            fails++;
+        } else {
+            auto tf = (int (SV *)()) __loader_dlsym(t, "tls_test", nullptr);
+            CHECK(tf != nullptr);
+            if (tf) {
+                STEP("call_tls");
+                int r = tf();
+                printf("TESTSTEP tls=%d\n", r);
+                CHECK(r == 713);
+            }
+        }
     } catch (const std::exception &e) {
         printf("TESTFAIL exception: %s\n", e.what());
         fails++;
