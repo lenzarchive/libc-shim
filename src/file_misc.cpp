@@ -33,6 +33,9 @@ int bionic::to_host_file_status_flags(bionic::file_status_flags flags) {
     if ((uint32_t) flags & (uint32_t) flag::APPEND) ret |= O_APPEND;
     if ((uint32_t) flags & (uint32_t) flag::NONBLOCK) ret |= O_NONBLOCK;
     if ((uint32_t) flags & (uint32_t) flag::CLOEXEC) ret |= O_CLOEXEC;
+#ifdef _WIN32
+    ret |= _O_BINARY;
+#endif
     return ret;
 }
 
@@ -71,6 +74,16 @@ bionic::file_status_flags bionic::from_host_file_status_flags(int flags) {
 #define IFREQ_SIZE(ifr) sizeof(ifr[0])
 #endif
 
+#ifdef _WIN32
+int shim::ioctl(int fd, bionic::ioctl_index cmd, void *arg) {
+    if (cmd == bionic::ioctl_index::FILE_NBIO) {
+        u_long v = *(int *) arg;
+        return ::ioctlsocket((SOCKET) fd, FIONBIO, &v);
+    }
+    errno = ENOSYS;
+    return -1;
+}
+#else
 int shim::ioctl(int fd, bionic::ioctl_index cmd, void *arg) {
     switch (cmd) {
         case bionic::ioctl_index::FILE_NBIO:
@@ -121,6 +134,8 @@ int shim::ioctl(int fd, bionic::ioctl_index cmd, void *arg) {
     }
 }
 
+#endif
+
 int shim::open(const char *pathname, bionic::file_status_flags flags, ...) {
     va_list ap;
     mode_t mode = 0;
@@ -137,6 +152,12 @@ int shim::open(const char *pathname, bionic::file_status_flags flags, ...) {
     return ret;
 }
 
+#ifdef _WIN32
+int shim::openat(int dirfd, const char *pathname, bionic::file_status_flags flags, ...) {
+    errno = ENOSYS;
+    return -1;
+}
+#else
 int shim::openat(int dirfd, const char *pathname, bionic::file_status_flags flags, ...) {
     va_list ap;
     mode_t mode = 0;
@@ -153,6 +174,8 @@ int shim::openat(int dirfd, const char *pathname, bionic::file_status_flags flag
     return ret;
 }
 
+#endif
+
 int shim::open_2(const char *pathname, bionic::file_status_flags flags) {
     int hflags = bionic::to_host_file_status_flags(flags);
     int ret = ::open(pathname, hflags, 0);
@@ -167,6 +190,14 @@ int shim::open_3(const char *pathname, bionic::file_status_flags flags, int mode
     return ret;
 }
 
+#ifdef _WIN32
+int shim::fcntl(int fd, bionic::fcntl_index cmd, void *arg) {
+    if (cmd == bionic::fcntl_index::SETFD)
+        return 0;
+    errno = ENOSYS;
+    return -1;
+}
+#else
 int shim::fcntl(int fd, bionic::fcntl_index cmd, void *arg) {
     switch (cmd) {
         case bionic::fcntl_index::SETFD:
@@ -190,9 +221,15 @@ int shim::fcntl(int fd, bionic::fcntl_index cmd, void *arg) {
     }
 }
 
+#endif
+
 int shim::poll_via_select(pollfd *fds, nfds_t nfds, int timeout) {
     // Mac OS has a broken poll implementation
+#ifdef _WIN32
+    TIMEVAL t;
+#else
     struct timeval t;
+#endif
     t.tv_sec = timeout / 1000;
     t.tv_usec = (timeout % 1000) * 1000;
 

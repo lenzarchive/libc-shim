@@ -1,3 +1,7 @@
+#ifdef _WIN32
+#include <winsock2.h>
+#include <windows.h>
+#endif
 #include <atomic>
 #include <cerrno>
 #include <stdexcept>
@@ -48,7 +52,7 @@ bionic::pthread_cleanup_holder::~pthread_cleanup_holder() {
     if (::pthread_mutex_init(mutex_ptr, &attr) != 0)
         handle_runtime_error("Failed to init mutex");
     
-    pthread_mutexattr_destroy(&attr);
+    ::pthread_mutexattr_destroy(&attr);
 
     if(atomic_compare_exchange_strong_explicit(p, &payload, (uintptr_t)mutex_ptr,
        std::memory_order_release, std::memory_order_acquire)) [[likely]] {
@@ -218,6 +222,12 @@ int shim::pthread_getattr_np(pthread_t th, pthread_attr_t* attr) {
     size_t stacksize = pthread_get_stacksize_np(th);
     attr->stack_base = (void*)((intptr_t)stackaddr - stacksize);
     attr->stack_size = stacksize;
+#elif defined(_WIN32)
+    ULONG_PTR lo = 0, hi = 0;
+    GetCurrentThreadStackLimits(&lo, &hi);
+    pthread_attr_init(attr);
+    attr->stack_base = (void*)lo;
+    attr->stack_size = (size_t)(hi - lo);
 #else
     ::pthread_attr_t hostattr;
 #ifdef __FreeBSD__
@@ -412,7 +422,8 @@ int shim::pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, c
 }
 
 int shim::pthread_condattr_init(pthread_condattr_t *attr) {
-    *attr = {false, bionic::clock_type::MONOTONIC};
+    attr->shared = false;
+    attr->clock = bionic::clock_type::MONOTONIC;
     return 0;
 }
 
@@ -525,6 +536,8 @@ pid_t shim::pthread_gettid_np(pthread_t thread) {
 #elif defined(__FreeBSD__)
     /* in lib/libthr/thread/thr_private.h tid field is first */
     pid_t ret = (long)thread;
+#elif defined(_WIN32)
+    pid_t ret = (pid_t)(uintptr_t)thread;
 #else
     pid_t ret = thread->__sig;
 #endif

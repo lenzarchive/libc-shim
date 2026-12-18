@@ -47,6 +47,7 @@
 #ifndef PTHREAD_STACK_MIN
 #define PTHREAD_STACK_MIN 16384
 #endif
+#undef pthread_atfork
 static inline int pthread_atfork(void (*a)(void), void (*b)(void), void (*c)(void)) { return 0; }
 static inline int getc_unlocked(FILE* f) { return getc(f); }
 static inline int putc_unlocked(int c, FILE* f) { return putc(c, f); }
@@ -75,6 +76,15 @@ static inline ssize_t getline(char** lp, size_t* n, FILE* f) { return getdelim(l
 #define __fsblkcnt_defined
 typedef unsigned long long fsblkcnt_t;
 typedef unsigned long long fsfilcnt_t;
+#endif
+#ifndef O_NOCTTY
+#define O_NOCTTY 0
+#endif
+#ifndef O_NONBLOCK
+#define O_NONBLOCK 0
+#endif
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 0
 #endif
 #define lstat64 stat64
 static inline int fchmod(int f, mode_t m) { errno = ENOSYS; return -1; }
