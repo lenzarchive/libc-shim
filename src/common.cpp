@@ -124,7 +124,9 @@ extern "C" void bionic_longjmp();
 #endif
 
 uintptr_t bionic::stack_chk_guard = []() {
-#if !defined(__APPLE__) && !defined(__FreeBSD__)
+#if defined(_WIN32)
+    return (uintptr_t) __builtin_ia32_rdtsc() * 0x9E3779B97F4A7C15ull;
+#elif !defined(__APPLE__) && !defined(__FreeBSD__)
     char* buf = reinterpret_cast<char*>(getauxval(AT_RANDOM));
     uintptr_t res = 0;
     memcpy(&res, buf, sizeof(res));
@@ -138,7 +140,7 @@ clockid_t bionic::to_host_clock_type(bionic::clock_type type) {
     switch (type) {
         case clock_type::REALTIME: return CLOCK_REALTIME;
         case clock_type::MONOTONIC: return CLOCK_MONOTONIC;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
         case clock_type::BOOTTIME: return CLOCK_MONOTONIC;
 #else
         case clock_type::BOOTTIME: return CLOCK_BOOTTIME;
@@ -307,6 +309,8 @@ int shim::prctl(bionic::prctl_num opt, uint64_t a2, uint64_t a3, uint64_t a4, ui
         case bionic::prctl_num::SET_NAME:
 #ifdef __FreeBSD__
             return ::pthread_setname_np(::pthread_self(), (const char *) a2);
+#elif defined(_WIN32)
+            return 0;
 #else
             return ::pthread_setname_np((const char *) a2);
 #endif
@@ -382,6 +386,12 @@ size_t shim::__strlcpy_chk(char *dst, const char *src, size_t size,
   return bionic::strlcpy(dst, src, size);
 }
 
+#ifdef _WIN32
+int shim::sendfile(int src, int dst, bionic::off_t *offset, size_t count) {
+    errno = ENOSYS;
+    return -1;
+}
+#else
 int shim::sendfile(int src, int dst, bionic::off_t *offset, size_t count) {
     off_t c = offset ? (off_t)offset : 0;
 #ifdef __APPLE__
@@ -412,6 +422,7 @@ int shim::sendfile(int src, int dst, bionic::off_t *offset, size_t count) {
     }
     return ret;
 }
+#endif
 
 size_t shim::ctype_get_mb_cur_max() {
     return MB_CUR_MAX;
@@ -433,13 +444,13 @@ ssize_t shim::__read_chk(int fd, void *buf, size_t count, size_t buf_size) {
 
 ssize_t shim::__recvfrom_chk(int socket, void* buf, size_t len, size_t buf_size,
                        int flags, sockaddr* src_addr, socklen_t* addrlen) {
-  return recvfrom(socket, buf, len, flags, src_addr, addrlen);
+  return recvfrom(socket, (char*)buf, len, flags, src_addr, addrlen);
 }
 
 ssize_t shim::__sendto_chk(int socket, const void* buf, size_t len, size_t buflen,
                      int flags, const struct sockaddr* dest_addr,
                      socklen_t addrlen) {
-  return sendto(socket, buf, len, flags, dest_addr, addrlen);
+  return sendto(socket, (const char*)buf, len, flags, dest_addr, addrlen);
 }
 
 ssize_t shim::__write_chk(int fd, const void* buf, size_t count, size_t buf_size) {
@@ -462,6 +473,8 @@ int shim::gettid() {
     uint64_t tid;
     pthread_threadid_np(NULL, &tid);
     return (long&)tid;
+#elif defined(_WIN32)
+    return GetCurrentThreadId();
 #elif defined(SYS_gettid)
     return syscall(SYS_gettid);
 #elif defined(SYS_thr_self)

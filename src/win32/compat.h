@@ -86,6 +86,7 @@ typedef unsigned long long fsfilcnt_t;
 #ifndef O_CLOEXEC
 #define O_CLOEXEC 0
 #endif
+#include "posix_extra.h"
 #define lstat64 stat64
 static inline int fchmod(int f, mode_t m) { errno = ENOSYS; return -1; }
 static inline int fchmodat(int d, const char* p, mode_t m, int f) { errno = ENOSYS; return -1; }
