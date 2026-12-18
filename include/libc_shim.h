@@ -35,6 +35,8 @@ namespace shim {
 
     std::vector<shimmed_symbol> get_shimmed_symbols();
 
+    std::vector<shimmed_symbol> get_libm_shimmed_symbols();
+
     // Rewrite filesystem access
     extern std::vector<std::pair<std::string, std::string>> rewrite_filesystem_access;
 

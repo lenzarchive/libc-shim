@@ -65,7 +65,11 @@ int main() {
         linker::init();
         STEP("load_libc");
         linker::load_library("libc.so", syms);
-        linker::load_library("libm.so", syms);
+        std::unordered_map<std::string, void *> msyms;
+        for (auto &s : shim::get_libm_shimmed_symbols())
+            msyms[s.name] = s.value;
+        printf("TESTSTEP libm=%zu\n", msyms.size());
+        linker::load_library("libm.so", msyms);
         STEP("dlopen");
         void *h = __loader_dlopen("./libtest.so", 2, nullptr);
         if (!h) {
