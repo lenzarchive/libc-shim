@@ -1,0 +1,35 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  mingw:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: libc-shim
+      - uses: actions/checkout@v4
+        with:
+          repository: lenzarchive/logger
+          path: logger
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nadd_subdirectory(logger)\nadd_subdirectory(libc-shim)\n' > CMakeLists.txt
+      - run: set -o pipefail; cmake -S . -B build -G Ninja 2>&1 | tee build.log
+      - run: set -o pipefail; cmake --build build -- -k 0 2>&1 | tee -a build.log
+      - if: always()
+        shell: bash
+        run: (grep -E "error|Error" build.log || true) | sed 's/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
+      - if: always()
+        shell: bash
+        run: (grep -E "error|Error" build.log || true) | sed 's/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '11,20p' | while IFS= read -r l; do echo "::error::$l"; done
+      - if: always()
+        shell: bash
+        run: (grep -E "error|Error" build.log || true) | sed 's/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '21,30p' | while IFS= read -r l; do echo "::error::$l"; done
+      - if: always()
+        shell: bash
+        run: (grep -E "error|Error" build.log || true) | sed 's/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '31,40p' | while IFS= read -r l; do echo "::error::$l"; done
