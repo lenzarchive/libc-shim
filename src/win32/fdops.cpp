@@ -122,7 +122,9 @@ int shim::winfd::epoll_ctl(int epfd, int op, int fd, bepoll_event *ev) {
             errno = EEXIST;
             return -1;
         }
-        ep->fds[fd] = {ev->events, ev->data};
+        uint32_t e = ev->events;
+        uint64_t d = ev->data;
+        ep->fds[fd] = {e, d};
         return 0;
     }
     if (op == EP_MOD) {
@@ -131,7 +133,9 @@ int shim::winfd::epoll_ctl(int epfd, int op, int fd, bepoll_event *ev) {
             errno = ENOENT;
             return -1;
         }
-        it->second = {ev->events, ev->data};
+        uint32_t e = ev->events;
+        uint64_t d = ev->data;
+        it->second = {e, d};
         return 0;
     }
     errno = EINVAL;
@@ -225,7 +229,7 @@ int shim::winfd::eventfd(unsigned int initval, int flags) {
         return -1;
     }
     if (flags & EFD_NONBLOCK_FLAG) {
-        u_long nb = 1;
+        __ms_u_long nb = 1;
         ::ioctlsocket(s, FIONBIO, &nb);
     }
     if (initval) {

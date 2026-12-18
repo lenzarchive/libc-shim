@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <cstdio>
 #include <cerrno>
+#include <type_traits>
 
 #if defined(__APPLE__) || defined(_WIN32)
 #define ERRNO_TRANSLATION
@@ -76,12 +77,19 @@ namespace shim {
         struct errno_update_helper<Ret (&)(Args...) noexcept> : errno_update_helper<Ret (Args...)> {
         };
 
+        template <auto Ptr>
+        constexpr auto make_errno_wrapper() {
+            return &errno_update_helper<std::remove_pointer_t<decltype(Ptr)>>::template wrapper<Ptr>;
+        }
+
     }
 
 }
 
-#ifdef ERRNO_TRANSLATION
+#if defined(ERRNO_TRANSLATION) && defined(__APPLE__)
 #define WithErrnoUpdate(ptr) (&shim::detail::errno_update_helper<typeof(ptr)>::wrapper<ptr>)
+#elif defined(ERRNO_TRANSLATION)
+#define WithErrnoUpdate(ptr) (shim::detail::make_errno_wrapper<ptr>())
 #else
 #define WithErrnoUpdate(ptr) ptr
 #endif
