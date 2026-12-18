@@ -18,6 +18,16 @@ jobs:
           path: logger
       - uses: actions/checkout@v4
         with:
+          repository: lenzarchive/file-util
+          ref: windows-port
+          path: file-util
+      - uses: actions/checkout@v4
+        with:
+          repository: lenzarchive/mcpelauncher-common
+          ref: windows-port
+          path: mcpelauncher-common
+      - uses: actions/checkout@v4
+        with:
           repository: lenzarchive/mcpelauncher-linker
           ref: windows-port
           path: mcpelauncher-linker
@@ -26,7 +36,7 @@ jobs:
         with:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-zlib
-      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nadd_subdirectory(logger)\nadd_subdirectory(mcpelauncher-linker)\nadd_subdirectory(libc-shim)\n' > CMakeLists.txt
+      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nadd_subdirectory(logger)\nadd_subdirectory(file-util)\nadd_subdirectory(mcpelauncher-common)\nadd_subdirectory(mcpelauncher-linker)\nadd_subdirectory(libc-shim)\n' > CMakeLists.txt
       - run: set -o pipefail; cmake -S . -B build -G Ninja 2>&1 | tee build.log
       - run: set -o pipefail; cmake --build build -- -k 0 2>&1 | tee -a build.log
       - if: always()
