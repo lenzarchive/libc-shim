@@ -121,7 +121,11 @@ extern "C" long __divdi3(long a, long b);
 #endif
 
 extern "C" int __cxa_atexit(void (*)(void*), void*, void*);
+#ifdef _WIN32
+static void win_cxa_finalize(void *) {}
+#else
 extern "C" void __cxa_finalize(void * d);
+#endif
 
 #ifdef USE_BIONIC_SETJMP
 extern "C" void bionic_setjmp();
@@ -581,7 +585,11 @@ void shim::add_common_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"android_set_abort_message", android_set_abort_message},
 
         {"__cxa_atexit", ::__cxa_atexit},
+#ifdef _WIN32
+        {"__cxa_finalize", win_cxa_finalize},
+#else
         {"__cxa_finalize", ::__cxa_finalize},
+#endif
 
         {"setpriority", setpriority}
     });

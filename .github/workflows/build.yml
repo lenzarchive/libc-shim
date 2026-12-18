@@ -27,13 +27,13 @@ jobs:
         timeout-minutes: 2
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed 's/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed 's/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '11,20p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '11,20p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed 's/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '21,30p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '21,30p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed 's/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '31,40p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '31,40p' | while IFS= read -r l; do echo "::error::$l"; done
