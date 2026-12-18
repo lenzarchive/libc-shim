@@ -9,9 +9,9 @@
 namespace shim {
     struct vfs {
         /** Block size. */
-        unsigned long f_bsize;
+        uint64_t f_bsize;
         /** Fragment size. */
-        unsigned long f_frsize;
+        uint64_t f_frsize;
         /** Total size of filesystem in `f_frsize` blocks. */
         fsblkcnt_t f_blocks;
         /** Number of free blocks. */
@@ -25,11 +25,11 @@ namespace shim {
         /** Number of free inodes for non-root. */
         fsfilcnt_t f_favail;
         /** Filesystem id. */
-        unsigned long f_fsid;
+        uint64_t f_fsid;
         /** Mount flags. (See `ST_` constants.) */
-        unsigned long f_flag;
+        uint64_t f_flag;
         /** Maximum filename length. */
-        unsigned long f_namemax;
+        uint64_t f_namemax;
 #if defined(__LP64__)
         uint32_t __f_reserved[6];
 #endif

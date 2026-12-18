@@ -22,11 +22,11 @@ void bionic::from_host(struct ::stat64 const &info, stat &result) {
 #ifdef _WIN32
     result.st_blksize = 4096;
     result.st_blocks = (unsigned long long) ((info.st_size + 511) / 512);
-    result.st_atim = {(long) info.st_atime, 0};
-    result.st_mtim = {(long) info.st_mtime, 0};
-    result.st_ctim = {(long) info.st_ctime, 0};
+    result.st_atim = {(int64_t) info.st_atime, 0};
+    result.st_mtim = {(int64_t) info.st_mtime, 0};
+    result.st_ctim = {(int64_t) info.st_ctime, 0};
 #else
-    result.st_blksize = (unsigned long) info.st_blksize;
+    result.st_blksize = (uint64_t) info.st_blksize;
     result.st_blocks = (unsigned long long) info.st_blocks;
     result.st_atim = info.st_atim;
     result.st_mtim = info.st_mtim;
@@ -69,7 +69,7 @@ void bionic::from_host(struct ::stat const &info, stat &result) {
     result.st_gid = info.st_gid;
     result.st_rdev = info.st_rdev;
     result.st_size = info.st_size;
-    result.st_blksize = (unsigned long) info.st_blksize;
+    result.st_blksize = (uint64_t) info.st_blksize;
     result.st_blocks = (unsigned long long) info.st_blocks;
     result.st_atim = info.st_atimespec;
     result.st_mtim = info.st_mtimespec;

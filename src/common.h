@@ -45,7 +45,7 @@ namespace shim {
         int to_host_rlimit_resource(rlimit_resource r);
 
         struct rlimit {
-            unsigned long int rlim_cur, rlim_max;
+            uint64_t rlim_cur, rlim_max;
         };
 
         enum class prctl_num {
@@ -58,7 +58,7 @@ namespace shim {
         void on_stack_chk_fail();
 
         struct timeval {
-            long tv_sec, tv_usec;
+            int64_t tv_sec, tv_usec;
         };
 
 #if defined(__LP64__)
@@ -106,7 +106,7 @@ namespace shim {
 
     int clock_gettime(bionic::clock_type clock, struct timespec *ts);
 
-    int prctl(bionic::prctl_num opt, unsigned long a2, unsigned long a3, unsigned long a4, unsigned long a5);
+    int prctl(bionic::prctl_num opt, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5);
 
     int sendfile(int src, int dst, bionic::off_t *offset, size_t count);
 
@@ -154,7 +154,7 @@ namespace shim {
     int __cmsg_nxthdr();
 #endif
 
-    long fakesyscall(long sysno, ...);
+    int64_t fakesyscall(int64_t sysno, ...);
 
     ssize_t getrandom(void *buf, size_t len, unsigned int flags);
 

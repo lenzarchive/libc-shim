@@ -9,41 +9,43 @@ namespace shim {
 
     namespace bionic {
 
+        struct bionic_timespec { int64_t tv_sec; int64_t tv_nsec; };
+
 #ifdef __x86_64__
         struct stat {
-            unsigned long st_dev;
-            unsigned long st_ino;
-            unsigned long st_nlink;
+            uint64_t st_dev;
+            uint64_t st_ino;
+            uint64_t st_nlink;
             unsigned int st_mode;
             unsigned int st_uid;
             unsigned int st_gid;
             unsigned int __pad0;
-            unsigned long st_rdev;
-            long st_size;
-            long st_blksize;
-            long st_blocks;
-            timespec st_atim;
-            timespec st_mtim;
-            timespec st_ctim;
-            long __pad3[3];
+            uint64_t st_rdev;
+            int64_t st_size;
+            int64_t st_blksize;
+            int64_t st_blocks;
+            bionic_timespec st_atim;
+            bionic_timespec st_mtim;
+            bionic_timespec st_ctim;
+            int64_t __pad3[3];
         };
 #elif defined(__aarch64__)
         struct stat {
-            unsigned long st_dev;
-            unsigned long st_ino;
+            uint64_t st_dev;
+            uint64_t st_ino;
             unsigned int st_mode;
             unsigned int st_nlink;
             unsigned int st_uid;
             unsigned int st_gid;
-            unsigned long st_rdev;
-            unsigned long __pad0;
-            long st_size;
+            uint64_t st_rdev;
+            uint64_t __pad0;
+            int64_t st_size;
             int st_blksize;
             int __pad1;
-            long st_blocks;
-            timespec st_atim;
-            timespec st_mtim;
-            timespec st_ctim;
+            int64_t st_blocks;
+            bionic_timespec st_atim;
+            bionic_timespec st_mtim;
+            bionic_timespec st_ctim;
             unsigned int __pad2;
 	    unsigned int __pad3;
         };

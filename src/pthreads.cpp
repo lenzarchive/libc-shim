@@ -169,7 +169,7 @@ host_condattr::~host_condattr() {
     ::pthread_condattr_destroy(&attr);
 }
 
-static_assert(sizeof(pthread_t) <= sizeof(long), "pthread_t larger than bionic's not supported");
+static_assert(sizeof(pthread_t) <= sizeof(int64_t), "pthread_t larger than bionic's not supported");
 
 int shim::pthread_create(pthread_t *thread, const shim::pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
     host_pthread_attr hattr (attr);

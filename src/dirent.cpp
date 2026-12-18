@@ -52,11 +52,11 @@ void shim::rewinddir(bionic::DIR *dir) {
     ::rewinddir(dir->wrapped);
 }
 
-void shim::seekdir(bionic::DIR *dir, long pos) {
+void shim::seekdir(bionic::DIR *dir, int64_t pos) {
     ::seekdir(dir->wrapped, pos);
 }
 
-long shim::telldir(bionic::DIR *dir) {
+int64_t shim::telldir(bionic::DIR *dir) {
     return ::telldir(dir->wrapped);
 }
 

@@ -299,7 +299,7 @@ int shim::getrlimit(bionic::rlimit_resource res, bionic::rlimit *info) {
     return ret;
 }
 
-int shim::prctl(bionic::prctl_num opt, unsigned long a2, unsigned long a3, unsigned long a4, unsigned long a5) {
+int shim::prctl(bionic::prctl_num opt, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5) {
 #ifdef __linux__
     return ::prctl((int) opt, a2, a3, a4, a5);
 #else
@@ -486,7 +486,7 @@ ssize_t shim::getrandom(void *buf, size_t len, unsigned int flags) {
 #endif
 }
 
-long shim::fakesyscall(long sysno, ...) {
+int64_t shim::fakesyscall(int64_t sysno, ...) {
     if (sysno == FAKE_SYS_gettid) {
         return shim::gettid();
     } else if (sysno == FAKE_SYS_getrandom) {

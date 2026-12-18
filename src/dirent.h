@@ -33,9 +33,9 @@ namespace shim {
 
     void rewinddir(bionic::DIR *dir);
 
-    void seekdir(bionic::DIR *dir, long pos);
+    void seekdir(bionic::DIR *dir, int64_t pos);
 
-    long telldir(bionic::DIR *dir);
+    int64_t telldir(bionic::DIR *dir);
 
     int dirfd(bionic::DIR *dir);
 

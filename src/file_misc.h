@@ -26,7 +26,7 @@ namespace shim {
         int to_host_file_status_flags(bionic::file_status_flags flags);
         bionic::file_status_flags from_host_file_status_flags(int flags);
 
-        enum class ioctl_index : unsigned long {
+        enum class ioctl_index : uint64_t {
             FILE_NBIO = 0x5421,
 
             SOCKET_CGIFCONF = 0x8912,
