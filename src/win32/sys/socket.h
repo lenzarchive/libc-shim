@@ -51,3 +51,5 @@ struct msghdr {
 #define SHUT_RDWR SD_BOTH
 #endif
 struct mmsghdr;
+struct cmsghdr { size_t cmsg_len; int cmsg_level; int cmsg_type; };
+static inline struct cmsghdr* __cmsg_nxthdr(struct msghdr* m, struct cmsghdr* c) { return NULL; }

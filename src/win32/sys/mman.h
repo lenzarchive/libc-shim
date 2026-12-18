@@ -88,3 +88,7 @@ static inline int mprotect(void* a, size_t l, int prot) {
     return VirtualAlloc(a, l, MEM_COMMIT, wp) ? 0 : -1;
 }
 #endif
+static inline int madvise(void* a, size_t l, int adv) { return 0; }
+static inline int msync(void* a, size_t l, int f) { return 0; }
+static inline int mlock(const void* a, size_t l) { return 0; }
+static inline int munlock(const void* a, size_t l) { return 0; }

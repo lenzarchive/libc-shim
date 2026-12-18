@@ -168,3 +168,28 @@ static inline void bcopy(const void* s, void* d, size_t n) { memmove(d, s, n); }
 static inline void bzero(void* d, size_t n) { memset(d, 0, n); }
 static inline int ffs(int i) { return __builtin_ffs(i); }
 static inline char* index(const char* s, int c) { return strchr((char*)s, c); }
+#include <wctype.h>
+#include <wchar.h>
+static inline char* rindex(const char* s, int c) { return strrchr((char*)s, c); }
+static inline int getpriority(int w, int who) { return 0; }
+typedef void* locale_t;
+static inline locale_t newlocale(int m, const char* n, locale_t b) { return (locale_t)1; }
+static inline locale_t uselocale(locale_t l) { return (locale_t)1; }
+static inline void freelocale(locale_t l) {}
+static inline size_t mbsnrtowcs(wchar_t* d, const char** s, size_t nms, size_t len, mbstate_t* ps) { errno = EILSEQ; return (size_t)-1; }
+static inline size_t wcsnrtombs(char* d, const wchar_t** s, size_t nwc, size_t len, mbstate_t* ps) { errno = EILSEQ; return (size_t)-1; }
+static inline int wcscoll_l(const wchar_t* a, const wchar_t* b, void* l) { return wcscoll(a, b); }
+static inline size_t wcsxfrm_l(wchar_t* d, const wchar_t* s, size_t n, void* l) { return wcsxfrm(d, s, n); }
+#define SHIM_WCTYPE_L(n) static inline int n##_l(wint_t c, void* l) { return n(c); }
+SHIM_WCTYPE_L(iswlower)
+SHIM_WCTYPE_L(iswupper)
+SHIM_WCTYPE_L(iswalpha)
+SHIM_WCTYPE_L(iswdigit)
+SHIM_WCTYPE_L(iswxdigit)
+SHIM_WCTYPE_L(iswspace)
+SHIM_WCTYPE_L(iswpunct)
+SHIM_WCTYPE_L(iswprint)
+SHIM_WCTYPE_L(iswcntrl)
+SHIM_WCTYPE_L(iswblank)
+static inline wint_t towlower_l(wint_t c, void* l) { return towlower(c); }
+static inline wint_t towupper_l(wint_t c, void* l) { return towupper(c); }
