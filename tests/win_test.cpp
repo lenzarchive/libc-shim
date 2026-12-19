@@ -55,6 +55,12 @@ static void test_printf() {
     int n = f(b, sizeof(b), "%d|%s|%.2f|%ld|%lu|%c", 42, "hi", 3.14159, 5000000000LL, 6000000000ULL, 'z');
     CHECK(n == 34);
     CHECK(std::string(b) == "42|hi|3.14|5000000000|6000000000|z");
+    f(b, sizeof(b), "%.2Lf|%d", 2.5L, 7);
+    CHECK(std::string(b) == "2.50|7");
+    f(b, sizeof(b), "%2$s %1$d", 5, "x");
+    CHECK(std::string(b) == "x 5");
+    f(b, sizeof(b), "%3$*1$.*2$f|", 8, 2, 3.14159);
+    CHECK(std::string(b) == "    3.14|");
     auto sc = sym<int (SV *)(const char *, const char *, ...)>("sscanf");
     if (!sc) return;
     int a = 0;
