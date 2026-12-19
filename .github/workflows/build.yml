@@ -56,11 +56,13 @@ jobs:
         timeout-minutes: 4
         run: |
           rc=0
-          for t in libc-shim-test libc-shim-linker-test; do
-            f=build/libc-shim/$t.exe
+          for f in build/libc-shim/libc-shim-test.exe build/libc-shim/libc-shim-linker-test.exe build/mcpelauncher-core/mcpelauncher-core-win32-test.exe; do
             if [ -f "$f" ]; then
               timeout 60 "$f" 2>&1 | tee -a build.log
               [ "${PIPESTATUS[0]}" = 0 ] || rc=1
+            else
+              echo "TESTFAIL missing $f" | tee -a build.log
+              rc=1
             fi
           done
           exit $rc
