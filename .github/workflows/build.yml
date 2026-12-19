@@ -161,11 +161,14 @@ jobs:
             if [ -z "$NDK" ]; then NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort | tail -1); fi
             NDK=$(cygpath -u "$NDK")
             B="$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin"
-            S=$(printf '0x%x' $((o - 0x40)))
-            E=$(printf '0x%x' $((o + 0x10)))
+            S=$(printf '0x%x' $((o - 0x18)))
+            E=$(printf '0x%x' $((o + 0x8)))
             { echo "TESTSYM fn: $("$B/llvm-addr2line.exe" -f -C -e libc++_shared.so $o | tr '\n' ' ')"
               "$B/llvm-objdump.exe" -d -C --no-show-raw-insn --start-address=$S --stop-address=$E libc++_shared.so | grep -E '^ +[0-9a-f]+:|>:$' | sed -E 's/\t/ /g; s/ +/ /g; s/^/TESTSYM /'
             } 2>&1 | tee -a build.log
+            for a in $(grep 'TESTNDK STACK' build.log | head -1 | sed 's/TESTNDK STACK//'); do
+              echo "TESTBT $a $("$B/llvm-addr2line.exe" -f -C -e libc++_shared.so 0x$a | head -1 | cut -c1-110)" | tee -a build.log
+            done
           fi
       - if: always()
         shell: bash
@@ -185,4 +188,7 @@ jobs:
           if [ -f ndk_missing.txt ]; then echo "::error::TESTNDK missing $(wc -l < ndk_missing.txt) names: $(tr '\n' ' ' < ndk_missing.txt)"; fi
       - if: always()
         shell: bash
-        run: (grep -E "TESTSYM" build.log || true) | cut -c1-200 | sed -E 's/%/%25/g' | sed -n '1,18p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: (grep -E "TESTSYM" build.log || true) | cut -c1-200 | sed -E 's/%/%25/g' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
+      - if: always()
+        shell: bash
+        run: (grep -E "TESTBT" build.log || true) | cut -c1-200 | sed -E 's/%/%25/g' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done

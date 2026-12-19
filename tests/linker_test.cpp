@@ -56,10 +56,33 @@ static LONG WINAPI on_first_chance(EXCEPTION_POINTERS *e) {
     uintptr_t rip = (uintptr_t) e->ExceptionRecord->ExceptionAddress;
     MEMORY_BASIC_INFORMATION m;
     uintptr_t ab = VirtualQuery((void *) rip, &m, sizeof(m)) ? (uintptr_t) m.AllocationBase : 0;
-    char b[320];
-    int len = snprintf(b, sizeof(b), "TESTNDK CRASH step=%s code=0x%lx rip=0x%llx off=0x%llx rsp=0x%llx info=%llu,0x%llx\n", cur_step, (unsigned long) c, (unsigned long long) rip, (unsigned long long) (ab ? rip - ab : 0), (unsigned long long) e->ContextRecord->Rsp, (unsigned long long) (e->ExceptionRecord->NumberParameters >= 1 ? e->ExceptionRecord->ExceptionInformation[0] : 0), (unsigned long long) (e->ExceptionRecord->NumberParameters >= 2 ? e->ExceptionRecord->ExceptionInformation[1] : 0));
+    char b[400];
     DWORD w = 0;
-    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), b, (DWORD) len, &w, nullptr);
+    HANDLE so = GetStdHandle(STD_OUTPUT_HANDLE);
+    char ib[40] = {};
+    if (!IsBadReadPtr((void *) rip, 12))
+        for (int i = 0; i < 12; i++)
+            snprintf(ib + i * 2, 4, "%02x", ((unsigned char *) rip)[i]);
+    int len = snprintf(b, sizeof(b), "TESTNDK CRASH step=%s code=0x%lx rip=0x%llx off=0x%llx info=%llu,0x%llx bytes=%s\n", cur_step, (unsigned long) c, (unsigned long long) rip, (unsigned long long) (ab ? rip - ab : 0), (unsigned long long) (e->ExceptionRecord->NumberParameters >= 1 ? e->ExceptionRecord->ExceptionInformation[0] : 0), (unsigned long long) (e->ExceptionRecord->NumberParameters >= 2 ? e->ExceptionRecord->ExceptionInformation[1] : 0), ib);
+    WriteFile(so, b, (DWORD) len, &w, nullptr);
+    CONTEXT *x = e->ContextRecord;
+    len = snprintf(b, sizeof(b), "TESTNDK REGS rax=%llx rbx=%llx rcx=%llx rdx=%llx rsi=%llx rdi=%llx rbp=%llx r12=%llx r13=%llx r14=%llx r15=%llx\n", (unsigned long long) x->Rax, (unsigned long long) x->Rbx, (unsigned long long) x->Rcx, (unsigned long long) x->Rdx, (unsigned long long) x->Rsi, (unsigned long long) x->Rdi, (unsigned long long) x->Rbp, (unsigned long long) x->R12, (unsigned long long) x->R13, (unsigned long long) x->R14, (unsigned long long) x->R15);
+    WriteFile(so, b, (DWORD) len, &w, nullptr);
+    len = snprintf(b, sizeof(b), "TESTNDK STACK");
+    int found = 0;
+    const uint64_t *sp = (const uint64_t *) x->Rsp;
+    for (int i = 0; i < 96 && found < 10; i++) {
+        if (IsBadReadPtr(sp + i, 8))
+            break;
+        uint64_t v = sp[i];
+        MEMORY_BASIC_INFORMATION q;
+        if (ab && v > ab && VirtualQuery((void *) v, &q, sizeof(q)) && (uintptr_t) q.AllocationBase == ab && q.State == MEM_COMMIT) {
+            len += snprintf(b + len, sizeof(b) - (size_t) len, " %llx", (unsigned long long) (v - ab));
+            found++;
+        }
+    }
+    len += snprintf(b + len, sizeof(b) - (size_t) len, "\n");
+    WriteFile(so, b, (DWORD) len, &w, nullptr);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
