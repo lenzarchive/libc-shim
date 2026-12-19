@@ -16,6 +16,7 @@
 #include "sysconf.h"
 #ifdef _WIN32
 #include "win32/va.h"
+#include "win32/wchar32.h"
 #include "win32/time_win.h"
 #include "win32/fdops.h"
 #include <io.h>
@@ -707,12 +708,21 @@ void shim::add_stdlib_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"realpath", realpath},
         {"bsearch", bsearch},
         {"qsort", qsort},
+#ifdef _WIN32
+        {"mblen", w32::mblen},
+        {"mbtowc", w32::mbtowc},
+        {"wctomb", w32::wctomb},
+        {"mbstowcs", w32::mbstowcs},
+        {"wcstombs", w32::wcstombs},
+        {"wcsrtombs", w32::wcsrtombs}
+#else
         {"mblen", mblen},
         {"mbtowc", mbtowc},
         {"wctomb", wctomb},
         {"mbstowcs", mbstowcs},
         {"wcstombs", wcstombs},
         {"wcsrtombs", wcsrtombs}
+#endif
     });
 }
 
@@ -1134,6 +1144,67 @@ void shim::add_socket_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 }
 
 void shim::add_wchar_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
+#ifdef _WIN32
+    list.insert(list.end(), {
+        {"wcscat", w32::wcscat},
+        {"wcscpy", w32::wcscpy},
+        {"wcsncpy", w32::wcsncpy},
+        {"wcscmp", w32::wcscmp},
+        {"wcslen", w32::wcslen},
+        {"wctob", w32::wctob},
+        {"btowc", w32::btowc},
+        {"wmemchr", w32::wmemchr},
+        {"wmemcmp", w32::wmemcmp},
+        {"wmemcpy", w32::wmemcpy},
+        {"wmemset", w32::wmemset},
+        {"wmemmove", w32::wmemmove},
+        {"wcrtomb", w32::wcrtomb},
+        {"mbrtowc", w32::mbrtowc},
+        {"wcscoll", w32::wcscoll},
+        {"wcsxfrm", w32::wcsxfrm},
+        {"wcsftime", w32::wcsftime},
+        {"mbsrtowcs", w32::mbsrtowcs},
+        {"mbsnrtowcs", w32::mbsnrtowcs},
+        {"wcsnrtombs", w32::wcsnrtombs},
+        {"mbrlen", w32::mbrlen},
+        {"wcstol", w32::wcstoll},
+        {"wcstoul", w32::wcstoull},
+        {"wcstoll", w32::wcstoll},
+        {"wcstoull", w32::wcstoull},
+        {"wcstof", w32::wcstof},
+        {"wcstod", w32::wcstod},
+        {"wcstold", w32::wcstold},
+        {"swprintf", abi::va_wrap(winva::vswprintf)},
+        {"wcscoll_l", w32::wcscoll_l},
+        {"wcsxfrm_l", w32::wcsxfrm_l},
+        {"wctype", w32::wctype},
+        {"iswctype", w32::iswctype},
+        {"towlower", w32::towlower},
+        {"towlower_l", w32::towlower_l},
+        {"towupper", w32::towupper},
+        {"towupper_l", w32::towupper_l},
+        {"iswspace", w32::iswspace},
+        {"iswspace_l", w32::iswspace_l},
+        {"iswlower", w32::iswlower},
+        {"iswlower_l", w32::iswlower_l},
+        {"iswprint", w32::iswprint},
+        {"iswprint_l", w32::iswprint_l},
+        {"iswblank", w32::iswblank},
+        {"iswblank_l", w32::iswblank_l},
+        {"iswcntrl", w32::iswcntrl},
+        {"iswcntrl_l", w32::iswcntrl_l},
+        {"iswupper", w32::iswupper},
+        {"iswupper_l", w32::iswupper_l},
+        {"iswalpha", w32::iswalpha},
+        {"iswalpha_l", w32::iswalpha_l},
+        {"iswdigit", w32::iswdigit},
+        {"iswdigit_l", w32::iswdigit_l},
+        {"iswpunct", w32::iswpunct},
+        {"iswpunct_l", w32::iswpunct_l},
+        {"iswxdigit", w32::iswxdigit},
+        {"iswxdigit_l", w32::iswxdigit_l},
+    });
+#else
     list.insert(list.end(), {
         /* wchar.h */
         {"wcscat", ::wcscat},
@@ -1171,8 +1242,6 @@ void shim::add_wchar_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"wcstold", wcstold},
 #if LIBC_SHIM_DEFINE_VARIADIC
         {"swprintf", swprintf},
-#elif defined(_WIN32)
-        {"swprintf", abi::va_wrap(winva::vswprintf)},
 #endif
         {"wcscoll_l", ::wcscoll_l},
         {"wcsxfrm_l", ::wcsxfrm_l},
@@ -1206,6 +1275,7 @@ void shim::add_wchar_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"iswxdigit_l", ::iswxdigit_l},
         {"iswspace_l", ::iswspace_l},
     });
+#endif
 }
 
 void shim::add_mman_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {

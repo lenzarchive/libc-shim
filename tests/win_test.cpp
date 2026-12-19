@@ -81,6 +81,30 @@ static void test_printf() {
     CHECK(r == 3 && a == 12 && d == 3.5 && l == 99999999999LL);
 }
 
+static void test_wchar() {
+    auto wl = sym<size_t (SV *)(const char32_t *)>("wcslen");
+    auto mb = sym<size_t (SV *)(char32_t *, const char **, size_t, void *)>("mbsrtowcs");
+    auto wm = sym<size_t (SV *)(char *, const char32_t **, size_t, void *)>("wcsrtombs");
+    auto tu = sym<uint32_t (SV *)(uint32_t)>("towupper");
+    auto sp = sym<int (SV *)(uint32_t)>("iswspace");
+    auto ts = sym<long long (SV *)(const char32_t *, char32_t **, int)>("wcstol");
+    auto cp = sym<int (SV *)(const char32_t *, const char32_t *)>("wcscmp");
+    if (!wl || !mb || !wm || !tu || !sp || !ts || !cp) return;
+    const char32_t *w = U"h\u00e9\u20ac\U0001F600";
+    CHECK(wl(w) == 4);
+    char nb[32] = {};
+    const char32_t *p = w;
+    CHECK(wm(nb, &p, sizeof(nb), nullptr) == 10 && p == nullptr);
+    CHECK(std::string(nb) == "h\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
+    char32_t wb[8] = {};
+    const char *m = nb;
+    CHECK(mb(wb, &m, 8, nullptr) == 4 && cp(wb, w) == 0);
+    CHECK(tu(U'a') == U'A' && tu(0x1F600) == 0x1F600);
+    CHECK(sp(U' ') != 0 && sp(0x1F600) == 0);
+    char32_t *e = nullptr;
+    CHECK(ts(U"5000000000x", &e, 10) == 5000000000LL && e && *e == U'x');
+}
+
 static void test_fcntl_fs() {
     auto fc = sym<int (SV *)(int, int, void *)>("fcntl");
     auto fs = sym<int (SV *)(int, void *)>("fstatfs");
@@ -422,6 +446,7 @@ int main() {
         syms[s.name] = s.value;
     printf("symbols: %zu\n", syms.size());
     test_printf();
+    test_wchar();
     test_long();
     test_fcntl_fs();
     test_qsort();

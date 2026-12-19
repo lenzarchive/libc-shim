@@ -28,7 +28,8 @@ void *load_library(const char *name, const std::unordered_map<std::string, void 
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("TESTFAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
-#define STEP(s) printf("TESTSTEP %s\n", s)
+static const char *volatile cur_step = "start";
+#define STEP(s) (cur_step = (s), printf("TESTSTEP %s\n", cur_step))
 
 static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
     HMODULE self = GetModuleHandleA(nullptr);
@@ -45,9 +46,27 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+static LONG WINAPI on_first_chance(EXCEPTION_POINTERS *e) {
+    DWORD c = e->ExceptionRecord->ExceptionCode;
+    if (c != EXCEPTION_ACCESS_VIOLATION && c != EXCEPTION_ILLEGAL_INSTRUCTION && c != EXCEPTION_STACK_OVERFLOW && c != EXCEPTION_PRIV_INSTRUCTION && c != EXCEPTION_IN_PAGE_ERROR && c != EXCEPTION_INT_DIVIDE_BY_ZERO)
+        return EXCEPTION_CONTINUE_SEARCH;
+    static volatile LONG n = 0;
+    if (InterlockedIncrement(&n) > 3)
+        return EXCEPTION_CONTINUE_SEARCH;
+    uintptr_t rip = (uintptr_t) e->ExceptionRecord->ExceptionAddress;
+    MEMORY_BASIC_INFORMATION m;
+    uintptr_t ab = VirtualQuery((void *) rip, &m, sizeof(m)) ? (uintptr_t) m.AllocationBase : 0;
+    char b[320];
+    int len = snprintf(b, sizeof(b), "TESTNDK CRASH step=%s code=0x%lx rip=0x%llx off=0x%llx rsp=0x%llx info=%llu,0x%llx\n", cur_step, (unsigned long) c, (unsigned long long) rip, (unsigned long long) (ab ? rip - ab : 0), (unsigned long long) e->ContextRecord->Rsp, (unsigned long long) (e->ExceptionRecord->NumberParameters >= 1 ? e->ExceptionRecord->ExceptionInformation[0] : 0), (unsigned long long) (e->ExceptionRecord->NumberParameters >= 2 ? e->ExceptionRecord->ExceptionInformation[1] : 0));
+    DWORD w = 0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), b, (DWORD) len, &w, nullptr);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     SetUnhandledExceptionFilter(on_crash);
+    AddVectoredExceptionHandler(1, on_first_chance);
     try {
         auto write_file = [](const char *name, const unsigned char *data, size_t n) {
             FILE *f = fopen(name, "wb");
@@ -146,6 +165,7 @@ int main() {
             } else {
                 printf("TESTNDK no ndk_und.txt\n");
             }
+            STEP("dlopen_cxx");
             void *cxx = __loader_dlopen("./libc++_shared.so", 2, nullptr);
             if (!cxx) {
                 const char *err = __loader_dlerror();
@@ -153,6 +173,7 @@ int main() {
                 fails++;
             } else {
                 printf("TESTNDK libc++_shared loaded\n");
+                STEP("dlopen_ndktest");
                 void *nt = __loader_dlopen("./ndktest.so", 2, nullptr);
                 if (!nt) {
                     const char *err = __loader_dlerror();
