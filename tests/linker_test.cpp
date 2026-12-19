@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <windows.h>
 #include "libtest_so.h"
+#include "ehtest_so.h"
 
 #define SV __attribute__((sysv_abi))
 
@@ -102,6 +103,23 @@ int main() {
             int r = thr();
             printf("TESTSTEP thread=%d\n", r);
             CHECK(r == 0);
+        }
+        STEP("eh_frame");
+        CHECK(write_file("ehtest.so", ehtest_so, sizeof(ehtest_so)));
+        void *eh = __loader_dlopen("./ehtest.so", 2, nullptr);
+        if (!eh) {
+            const char *err = __loader_dlerror();
+            printf("TESTFAIL dlopen ehtest: %s\n", err ? err : "(null)");
+            fails++;
+        } else {
+            auto et = (int (SV *)()) __loader_dlsym(eh, "eh_test", nullptr);
+            CHECK(et != nullptr);
+            if (et) {
+                int r = et();
+                printf("TESTSTEP eh_test=%d\n", r);
+                CHECK(r == 0);
+            }
+            CHECK(__loader_dlclose(eh) == 0);
         }
         STEP("dlclose");
         CHECK(__loader_dlclose(h) == 0);
