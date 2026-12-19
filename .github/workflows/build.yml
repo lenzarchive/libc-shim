@@ -154,6 +154,21 @@ jobs:
           if [ -n "$r" ]; then echo "TESTFAIL at $(addr2line -f -C -e build/libc-shim/libc-shim-linker-test.exe $(printf '0x%x' $((0x140000000 + r))) | tr '\n' ' ')" | tee -a build.log; fi
       - if: always()
         shell: bash
+        run: |
+          o=$(grep -o 'TESTNDK CRASH [^ ]* [^ ]* [^ ]* off=0x[0-9a-f]*' build.log | head -1 | sed 's/.*off=//' || true)
+          if [ -n "$o" ] && [ -f libc++_shared.so ]; then
+            NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+            if [ -z "$NDK" ]; then NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort | tail -1); fi
+            NDK=$(cygpath -u "$NDK")
+            B="$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin"
+            S=$(printf '0x%x' $((o - 0x40)))
+            E=$(printf '0x%x' $((o + 0x10)))
+            { echo "TESTSYM fn: $("$B/llvm-addr2line.exe" -f -C -e libc++_shared.so $o | tr '\n' ' ')"
+              "$B/llvm-objdump.exe" -d -C --no-show-raw-insn --start-address=$S --stop-address=$E libc++_shared.so | grep -E '^ +[0-9a-f]+:|>:$' | sed -E 's/\t/ /g; s/ +/ /g; s/^/TESTSYM /'
+            } 2>&1 | tee -a build.log
+          fi
+      - if: always()
+        shell: bash
         run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
@@ -168,3 +183,6 @@ jobs:
         shell: bash
         run: |
           if [ -f ndk_missing.txt ]; then echo "::error::TESTNDK missing $(wc -l < ndk_missing.txt) names: $(tr '\n' ' ' < ndk_missing.txt)"; fi
+      - if: always()
+        shell: bash
+        run: (grep -E "TESTSYM" build.log || true) | cut -c1-200 | sed -E 's/%/%25/g' | sed -n '1,18p' | while IFS= read -r l; do echo "::error::$l"; done
