@@ -39,7 +39,9 @@ template <typename T> constexpr bool supported_v =
 
 template <typename T> inline constexpr bool int_struct_v = false;
 
-template <typename T> inline constexpr bool is_agg_v = std::is_class_v<T> && std::is_trivially_copyable_v<T> && alignof(T) <= 8;
+template <typename T, bool = std::is_class_v<T> && std::is_trivially_copyable_v<T>> struct agg_impl : std::false_type {};
+template <typename T> struct agg_impl<T, true> : std::bool_constant<(alignof(T) <= 8)> {};
+template <typename T> inline constexpr bool is_agg_v = agg_impl<T>::value;
 
 template <typename T> inline constexpr bool ms_small_agg_v = is_agg_v<T> && (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
 template <typename T> inline constexpr bool ms_hidden_ret_v = is_agg_v<T> && !ms_small_agg_v<T>;
