@@ -125,6 +125,65 @@ int main() {
             }
             CHECK(__loader_dlclose(eh) == 0);
         }
+        if (getenv("SHIM_NDK_TEST")) {
+            STEP("ndk");
+            if (FILE *uf = fopen("ndk_und.txt", "r")) {
+                char line[512];
+                std::string row = "TESTNDK nosym:";
+                int total = 0, rows = 0;
+                while (fgets(line, sizeof(line), uf)) {
+                    line[strcspn(line, "\r\n")] = 0;
+                    if (!*line || syms.count(line) || msyms.count(line) || !strncmp(line, "__loader_", 9) || !strncmp(line, "dl", 2))
+                        continue;
+                    total++;
+                    if (rows < 6) {
+                        row += " ";
+                        row += line;
+                        if (row.size() > 180) {
+                            printf("%s\n", row.c_str());
+                            row = "TESTNDK nosym:";
+                            rows++;
+                        }
+                    }
+                }
+                fclose(uf);
+                if (row != "TESTNDK nosym:" && rows < 6)
+                    printf("%s\n", row.c_str());
+                printf("TESTNDK nosym_total=%d\n", total);
+            } else {
+                printf("TESTNDK no ndk_und.txt\n");
+            }
+            void *cxx = __loader_dlopen("./libc++_shared.so", 2, nullptr);
+            if (!cxx) {
+                const char *err = __loader_dlerror();
+                printf("TESTFAIL dlopen libc++_shared: %s\n", err ? err : "(null)");
+                fails++;
+            } else {
+                printf("TESTNDK libc++_shared loaded\n");
+                void *nt = __loader_dlopen("./ndktest.so", 2, nullptr);
+                if (!nt) {
+                    const char *err = __loader_dlerror();
+                    printf("TESTFAIL dlopen ndktest: %s\n", err ? err : "(null)");
+                    fails++;
+                } else {
+                    printf("TESTNDK ndktest loaded\n");
+                    const char *names[] = {"ndk_static", "ndk_strings", "ndk_smart", "ndk_numeric", "ndk_time", "ndk_eh", "ndk_thread", "ndk_stream"};
+                    for (const char *n : names) {
+                        auto fn = (int (SV *)()) __loader_dlsym(nt, n, nullptr);
+                        if (!fn) {
+                            printf("TESTFAIL dlsym %s\n", n);
+                            fails++;
+                            continue;
+                        }
+                        STEP(n);
+                        int r = fn();
+                        printf("TESTNDK %s=%d\n", n, r);
+                        CHECK(r == 0);
+                    }
+                    CHECK(__loader_dlclose(nt) == 0);
+                }
+            }
+        }
         STEP("dlclose");
         CHECK(__loader_dlclose(h) == 0);
     } catch (const std::exception &e) {
