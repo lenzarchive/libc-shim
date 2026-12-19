@@ -17,6 +17,8 @@
 #include "iorewrite.h"
 #include "variadic.h"
 #ifdef _WIN32
+#include <io.h>
+#include <vector>
 #include "win32/fdops.h"
 #endif
 
@@ -217,8 +219,115 @@ int shim::open_3(const char *pathname, bionic::file_status_flags flags, int mode
 }
 
 #ifdef _WIN32
+namespace {
+struct win_flock {
+    int16_t l_type;
+    int16_t l_whence;
+    int64_t l_start;
+    int64_t l_len;
+    int32_t l_pid;
+};
+
+int win_dupfd(int fd, int minfd) {
+    int type = 0;
+    int len = sizeof(type);
+    if (::getsockopt((SOCKET) (unsigned) fd, SOL_SOCKET, SO_TYPE, (char *) &type, &len) == 0) {
+        WSAPROTOCOL_INFOW pi;
+        if (::WSADuplicateSocketW((SOCKET) (unsigned) fd, GetCurrentProcessId(), &pi) != 0) {
+            errno = EBADF;
+            return -1;
+        }
+        SOCKET s = ::WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, &pi, 0, WSA_FLAG_OVERLAPPED);
+        if (s == INVALID_SOCKET) {
+            errno = EMFILE;
+            return -1;
+        }
+        return (int) (unsigned) s;
+    }
+    if (minfd < 0 || minfd > 2048) {
+        errno = EINVAL;
+        return -1;
+    }
+    std::vector<int> held;
+    int r = ::dup(fd);
+    while (r >= 0 && r < minfd) {
+        held.push_back(r);
+        r = ::dup(fd);
+    }
+    int saved = errno;
+    for (int h : held)
+        ::close(h);
+    errno = saved;
+    return r;
+}
+
+int win_setlk(int fd, bool wait, const win_flock *fl) {
+    HANDLE h = (HANDLE) _get_osfhandle(fd);
+    if (h == INVALID_HANDLE_VALUE) {
+        errno = EBADF;
+        return -1;
+    }
+    int64_t start = fl->l_start;
+    if (fl->l_whence == 1) {
+        LARGE_INTEGER zero, cur;
+        zero.QuadPart = 0;
+        if (!SetFilePointerEx(h, zero, &cur, FILE_CURRENT)) {
+            errno = EBADF;
+            return -1;
+        }
+        start += cur.QuadPart;
+    } else if (fl->l_whence == 2) {
+        LARGE_INTEGER size;
+        if (!GetFileSizeEx(h, &size)) {
+            errno = EBADF;
+            return -1;
+        }
+        start += size.QuadPart;
+    } else if (fl->l_whence != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (start < 0 || fl->l_len < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    uint64_t len = fl->l_len ? (uint64_t) fl->l_len : (uint64_t) INT64_MAX - (uint64_t) start;
+    OVERLAPPED ov = {};
+    ov.Offset = (DWORD) ((uint64_t) start & 0xffffffffu);
+    ov.OffsetHigh = (DWORD) ((uint64_t) start >> 32);
+    DWORD lo = (DWORD) (len & 0xffffffffu);
+    DWORD hi = (DWORD) (len >> 32);
+    if (fl->l_type == 2) {
+        if (UnlockFileEx(h, 0, lo, hi, &ov) || GetLastError() == ERROR_NOT_LOCKED)
+            return 0;
+        errno = EINVAL;
+        return -1;
+    }
+    if (fl->l_type != 0 && fl->l_type != 1) {
+        errno = EINVAL;
+        return -1;
+    }
+    DWORD flags = (fl->l_type == 1 ? LOCKFILE_EXCLUSIVE_LOCK : 0) | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
+    if (LockFileEx(h, flags, 0, lo, hi, &ov))
+        return 0;
+    DWORD e = GetLastError();
+    errno = e == ERROR_LOCK_VIOLATION ? EAGAIN : e == ERROR_ACCESS_DENIED ? EACCES : e == ERROR_INVALID_HANDLE ? EBADF : EINVAL;
+    return -1;
+}
+}
+
 int shim::fcntl(int fd, bionic::fcntl_index cmd, void *arg) {
     switch (cmd) {
+        case bionic::fcntl_index::DUPFD:
+        case bionic::fcntl_index::DUPFD_CLOEXEC:
+            return win_dupfd(fd, (int) (intptr_t) arg);
+        case bionic::fcntl_index::SETLK:
+        case bionic::fcntl_index::SETLKW:
+            if (!arg) {
+                errno = EFAULT;
+                return -1;
+            }
+            return win_setlk(fd, cmd == bionic::fcntl_index::SETLKW, (const win_flock *) arg);
         case bionic::fcntl_index::GETFD:
         case bionic::fcntl_index::SETFD:
         case bionic::fcntl_index::GETFL:

@@ -35,11 +35,14 @@ namespace shim {
         };
 
         enum class fcntl_index : int {
+            DUPFD = 0,
             GETFD = 1,
             SETFD = 2,
             GETFL = 3,
             SETFL = 4,
-            SETLK = 6
+            SETLK = 6,
+            SETLKW = 7,
+            DUPFD_CLOEXEC = 1030
         };
 
         struct flock {

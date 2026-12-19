@@ -70,6 +70,33 @@ static void test_printf() {
     CHECK(r == 3 && a == 12 && d == 3.5 && l == 99999999999LL);
 }
 
+static void test_fcntl_fs() {
+    auto fc = sym<int (SV *)(int, int, void *)>("fcntl");
+    auto fs = sym<int (SV *)(int, void *)>("fstatfs");
+    if (!fc || !fs) return;
+    const char *path = "shim_fcntl_test.tmp";
+    int fd = _open(path, _O_CREAT | _O_RDWR | _O_BINARY, 0600);
+    int fd2 = _open(path, _O_RDWR | _O_BINARY, 0600);
+    CHECK(fd >= 0 && fd2 >= 0);
+    if (fd < 0 || fd2 < 0) return;
+    int d = fc(fd, 0, (void *) (intptr_t) 10);
+    CHECK(d >= 10);
+    if (d >= 0) _close(d);
+    struct { int16_t t; int16_t w; int64_t s; int64_t l; int32_t pid; } a = {1, 0, 0, 10, 0}, b = a;
+    CHECK(fc(fd, 6, &a) == 0);
+    CHECK(fc(fd2, 6, &b) == -1);
+    a.t = 2;
+    CHECK(fc(fd, 6, &a) == 0);
+    CHECK(fc(fd2, 6, &b) == 0);
+    alignas(8) unsigned char st[120];
+    memset(st, 0xAA, sizeof(st));
+    CHECK(fs(fd, st) == 0);
+    CHECK(*(uint64_t *) (st + 8) > 0 && *(uint64_t *) (st + 16) > 0);
+    _close(fd);
+    _close(fd2);
+    remove(path);
+}
+
 static void test_long() {
     auto f = sym<long long (SV *)(const char *, char **, int)>("strtol");
     if (f) CHECK(f("4294967296", nullptr, 10) == 4294967296LL);
@@ -385,6 +412,7 @@ int main() {
     printf("symbols: %zu\n", syms.size());
     test_printf();
     test_long();
+    test_fcntl_fs();
     test_qsort();
     test_time();
     test_setjmp();
