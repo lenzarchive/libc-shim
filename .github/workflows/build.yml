@@ -43,6 +43,11 @@ jobs:
           path: file-picker
       - uses: actions/checkout@v4
         with:
+          repository: lenzarchive/game-window
+          ref: windows-port
+          path: game-window
+      - uses: actions/checkout@v4
+        with:
           repository: lenzarchive/libjnivm
           path: libjnivm
       - uses: actions/checkout@v4
@@ -63,8 +68,9 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-zlib mingw-w64-x86_64-nlohmann-json
-      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nfind_package(nlohmann_json REQUIRED)\nadd_subdirectory(logger)\nadd_subdirectory(file-util)\nadd_subdirectory(mcpelauncher-common)\nadd_subdirectory(simple-ipc)\nadd_subdirectory(daemon-utils/client)\nadd_subdirectory(daemon-utils/server)\nadd_subdirectory(file-picker)\nadd_subdirectory(mcpelauncher-linker)\nadd_subdirectory(libc-shim)\nadd_subdirectory(libjnivm)\nadd_subdirectory(minecraft-imported-symbols)\nadd_subdirectory(mcpelauncher-core)\n' > CMakeLists.txt
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-zlib mingw-w64-x86_64-sdl3
+      - run: mkdir -p third_party/nlohmann && curl -sfL -o third_party/nlohmann/json.hpp https://raw.githubusercontent.com/nlohmann/json/v3.11.3/single_include/nlohmann/json.hpp
+      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nadd_library(nlohmann_json INTERFACE)\ntarget_include_directories(nlohmann_json INTERFACE ${CMAKE_SOURCE_DIR}/third_party)\nfind_package(SDL3 REQUIRED)\nadd_subdirectory(logger)\nadd_subdirectory(file-util)\nadd_subdirectory(mcpelauncher-common)\nadd_subdirectory(simple-ipc)\nadd_subdirectory(daemon-utils/client)\nadd_subdirectory(daemon-utils/server)\nadd_subdirectory(file-picker)\nadd_subdirectory(game-window)\nadd_subdirectory(mcpelauncher-linker)\nadd_subdirectory(libc-shim)\nadd_subdirectory(libjnivm)\nadd_subdirectory(minecraft-imported-symbols)\nadd_subdirectory(mcpelauncher-core)\n' > CMakeLists.txt
       - run: set -o pipefail; cmake -S . -B build -G Ninja 2>&1 | tee build.log
       - run: set -o pipefail; cmake --build build -- -k 0 2>&1 | tee -a build.log
       - if: always()
