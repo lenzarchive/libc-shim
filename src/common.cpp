@@ -18,6 +18,7 @@
 #include "win32/va.h"
 #include "win32/time_win.h"
 #include "win32/fdops.h"
+#include <io.h>
 #endif
 #include "system_properties.h"
 #include "sched.h"
@@ -407,9 +408,49 @@ size_t shim::__strlcpy_chk(char *dst, const char *src, size_t size,
 }
 
 #ifdef _WIN32
-int shim::sendfile(int src, int dst, bionic::off_t *offset, size_t count) {
-    errno = ENOSYS;
-    return -1;
+int shim::sendfile(int out_fd, int in_fd, bionic::off_t *offset, size_t count) {
+    long long saved = -1;
+    long long pos = 0;
+    if (offset) {
+        saved = _lseeki64(in_fd, 0, SEEK_CUR);
+        pos = (long long) *offset;
+        if (saved < 0 || _lseeki64(in_fd, pos, SEEK_SET) < 0)
+            return -1;
+    }
+    char buf[16384];
+    size_t total = 0;
+    bool failed = false;
+    while (total < count) {
+        size_t want = count - total;
+        if (want > sizeof(buf))
+            want = sizeof(buf);
+        ssize_t n = shim::winfd::read(in_fd, buf, want);
+        if (n < 0) {
+            failed = true;
+            break;
+        }
+        if (n == 0)
+            break;
+        size_t done = 0;
+        while (done < (size_t) n) {
+            ssize_t w = shim::winfd::write(out_fd, buf + done, (size_t) n - done);
+            if (w <= 0) {
+                failed = true;
+                break;
+            }
+            done += (size_t) w;
+        }
+        total += done;
+        if (failed)
+            break;
+    }
+    if (offset) {
+        *offset = (bionic::off_t) (pos + (long long) total);
+        _lseeki64(in_fd, saved, SEEK_SET);
+    }
+    if (failed && total == 0)
+        return -1;
+    return (int) total;
 }
 #else
 int shim::sendfile(int src, int dst, bionic::off_t *offset, size_t count) {

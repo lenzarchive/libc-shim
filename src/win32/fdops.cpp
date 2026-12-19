@@ -238,3 +238,24 @@ int shim::winfd::eventfd(unsigned int initval, int flags) {
     }
     return (int) s;
 }
+
+extern "C" int shim_win_setpriority(int which, int who, int prio) {
+    if (which != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    HANDLE h = who == 0 ? GetCurrentThread() : OpenThread(THREAD_SET_INFORMATION, FALSE, (DWORD) who);
+    if (!h) {
+        errno = ESRCH;
+        return -1;
+    }
+    int p = prio <= -10 ? THREAD_PRIORITY_HIGHEST : prio < 0 ? THREAD_PRIORITY_ABOVE_NORMAL : prio == 0 ? THREAD_PRIORITY_NORMAL : prio < 10 ? THREAD_PRIORITY_BELOW_NORMAL : THREAD_PRIORITY_LOWEST;
+    BOOL ok = SetThreadPriority(h, p);
+    if (who != 0)
+        CloseHandle(h);
+    if (!ok) {
+        errno = EPERM;
+        return -1;
+    }
+    return 0;
+}

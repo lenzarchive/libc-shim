@@ -35,7 +35,11 @@ static inline int unsetenv(const char* n) {
     snprintf(b, sizeof(b), "%s=", n);
     return _putenv(b);
 }
-static inline int setpriority(int w, int who, int p) { errno = ENOSYS; return -1; }
+#ifdef __cplusplus
+extern "C"
+#endif
+int shim_win_setpriority(int which, int who, int prio);
+static inline int setpriority(int w, int who, int p) { return shim_win_setpriority(w, who, p); }
 static inline int rand_r(unsigned int* s) { *s = *s * 1103515245u + 12345u; return (int)((*s >> 16) & 0x7fff); }
 static inline int64_t random(void) { return ((int64_t)rand() << 16) ^ rand(); }
 static inline void srandom(unsigned int s) { srand(s); }
@@ -85,8 +89,7 @@ static inline char* ctime_r(const time_t* t, char* b) { return ctime_s(b, 26, t)
 static inline char* asctime_r(const struct tm* t, char* b) { return asctime_s(b, 26, t) == 0 ? b : NULL; }
 static inline struct tm* localtime_r(const time_t* t, struct tm* r) { return localtime_s(r, t) == 0 ? r : NULL; }
 static inline struct tm* gmtime_r(const time_t* t, struct tm* r) { return gmtime_s(r, t) == 0 ? r : NULL; }
-static inline char* strptime(const char* s, const char* f, struct tm* t) { return NULL; }
-static inline char* strptime_l(const char* s, const char* f, struct tm* t, void* l) { return NULL; }
+#include "strptime.h"
 static inline size_t strftime_l(char* b, size_t n, const char* f, const struct tm* t, void* l) { return strftime(b, n, f, t); }
 #define SHIM_CTYPE_L(n) static inline int n##_l(int c, void* l) { return n(c); }
 SHIM_CTYPE_L(isalnum)

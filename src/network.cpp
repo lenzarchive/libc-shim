@@ -362,8 +362,36 @@ int shim::socket(bionic::af_family domain, bionic::socktype type, bionic::ipprot
 
 int shim::socketpair(bionic::af_family domain, bionic::socktype type, bionic::ipproto proto, int sv[2]) {
 #ifdef _WIN32
-    errno = ENOSYS;
-    return -1;
+    if (bionic::to_host_socktype(type) != SOCK_STREAM) {
+        errno = EOPNOTSUPP;
+        return -1;
+    }
+    SOCKET listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (listener == INVALID_SOCKET)
+        return -1;
+    ::sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int addrlen = sizeof(addr);
+    SOCKET client = INVALID_SOCKET;
+    SOCKET server = INVALID_SOCKET;
+    if (::bind(listener, (::sockaddr *) &addr, sizeof(addr)) == 0 && ::listen(listener, 1) == 0 &&
+        ::getsockname(listener, (::sockaddr *) &addr, &addrlen) == 0) {
+        client = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (client != INVALID_SOCKET && ::connect(client, (::sockaddr *) &addr, sizeof(addr)) == 0)
+            server = ::accept(listener, nullptr, nullptr);
+    }
+    ::closesocket(listener);
+    if (server == INVALID_SOCKET) {
+        if (client != INVALID_SOCKET)
+            ::closesocket(client);
+        errno = ECONNABORTED;
+        return -1;
+    }
+    sv[0] = (int) client;
+    sv[1] = (int) server;
+    return 0;
 #else
     return ::socketpair(
         bionic::to_host_af_family(domain),

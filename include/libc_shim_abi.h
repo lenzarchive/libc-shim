@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <new>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -36,6 +37,17 @@ template <typename T> constexpr bool supported_v =
     std::is_integral_v<T> || std::is_enum_v<T> || std::is_pointer_v<T> ||
     (std::is_floating_point_v<T> && sizeof(T) <= 8);
 
+template <typename T> inline constexpr bool int_struct_v = false;
+
+template <typename T> inline constexpr bool is_agg_v = std::is_class_v<T> && std::is_trivially_copyable_v<T> && alignof(T) <= 8;
+
+template <typename T> inline constexpr bool ms_small_agg_v = is_agg_v<T> && (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
+template <typename T> inline constexpr bool ms_hidden_ret_v = is_agg_v<T> && !ms_small_agg_v<T>;
+template <typename T> inline constexpr bool sysv_hidden_ret_v = is_agg_v<T> && sizeof(T) > 16;
+template <typename T> inline constexpr bool sysv_int_agg_v = is_agg_v<T> && sizeof(T) <= 16 && int_struct_v<T>;
+template <typename T> inline constexpr bool agg_param_fwd_v = (is_agg_v<T> && sizeof(T) > 16) || sysv_int_agg_v<T>;
+template <typename T> inline constexpr bool agg_ret_fwd_v = sysv_hidden_ret_v<T> || (sysv_int_agg_v<T> && sizeof(T) <= 8);
+
 template <typename T> T from_raw(uint64_t raw) {
     if constexpr (std::is_pointer_v<T>) return reinterpret_cast<T>(static_cast<uintptr_t>(raw));
     else if constexpr (std::is_same_v<T, bool>) return (raw & 0xff) != 0;
@@ -51,6 +63,9 @@ template <typename T> T float_from_raw(uint64_t raw) {
 
 template <typename R, typename Regs> void store_ret(Regs *r, R v) {
     if constexpr (std::is_void_v<R>) {
+    } else if constexpr (std::is_class_v<R>) {
+        r->ret_gp = 0;
+        std::memcpy(&r->ret_gp, &v, sizeof(R));
     } else if constexpr (std::is_floating_point_v<R>) {
         r->ret_fp = 0;
         std::memcpy(&r->ret_fp, &v, sizeof(R));
@@ -65,12 +80,27 @@ template <typename R, typename Regs> void store_ret(Regs *r, R v) {
 
 struct ms_cursor { ms_regs *r; int pos = 0; };
 
-template <typename T> T ms_next(ms_cursor &c) {
+template <typename T> T ms_agg_next(ms_cursor &c) {
     int p = c.pos++;
-    if constexpr (std::is_floating_point_v<T>)
-        return float_from_raw<T>(p < 4 ? c.r->fp[p] : c.r->stack[p - 4]);
+    uint64_t raw = p < 4 ? c.r->gp[p] : c.r->stack[p - 4];
+    alignas(T) unsigned char b[sizeof(T)];
+    if constexpr (ms_small_agg_v<T>)
+        std::memcpy(b, &raw, sizeof(T));
     else
-        return from_raw<T>(p < 4 ? c.r->gp[p] : c.r->stack[p - 4]);
+        std::memcpy(b, reinterpret_cast<const void *>(static_cast<uintptr_t>(raw)), sizeof(T));
+    return *reinterpret_cast<T *>(b);
+}
+
+template <typename T> T ms_next(ms_cursor &c) {
+    if constexpr (is_agg_v<T>) {
+        return ms_agg_next<T>(c);
+    } else {
+        int p = c.pos++;
+        if constexpr (std::is_floating_point_v<T>)
+            return float_from_raw<T>(p < 4 ? c.r->fp[p] : c.r->stack[p - 4]);
+        else
+            return from_raw<T>(p < 4 ? c.r->gp[p] : c.r->stack[p - 4]);
+    }
 }
 
 template <typename R, typename... A, size_t... I>
@@ -82,11 +112,15 @@ R call_sysv(void *target, std::tuple<A...> &t, std::index_sequence<I...>) {
 template <typename R, typename... A>
 void SHIM_MS_ABI rev_dispatch(stub_ctx *c, void *rp) {
     auto *r = static_cast<ms_regs *>(rp);
-    [[maybe_unused]] ms_cursor cur{r};
+    [[maybe_unused]] ms_cursor cur{r, ms_hidden_ret_v<R> ? 1 : 0};
     std::tuple<A...> t{ms_next<A>(cur)...};
     if constexpr (std::is_void_v<R>)
         call_sysv<R, A...>(c->target, t, std::index_sequence_for<A...>{});
-    else
+    else if constexpr (ms_hidden_ret_v<R>) {
+        auto *out = reinterpret_cast<R *>(static_cast<uintptr_t>(r->gp[0]));
+        new (out) R(call_sysv<R, A...>(c->target, t, std::index_sequence_for<A...>{}));
+        r->ret_gp = r->gp[0];
+    } else
         store_ret<R>(r, call_sysv<R, A...>(c->target, t, std::index_sequence_for<A...>{}));
 }
 
@@ -101,8 +135,28 @@ template <typename R, typename... A> struct fn_ptr_info<R (SHIM_MS_ABI *)(A...)>
 
 struct sysv_cursor { sysv_regs *r; int gp = 0, fp = 0, st = 0; };
 
+template <typename T> T sysv_agg_next(sysv_cursor &c) {
+    constexpr size_t n = (sizeof(T) + 7) / 8;
+    uint64_t buf[n] = {};
+    if constexpr (sizeof(T) > 16) {
+        for (size_t i = 0; i < n; i++)
+            buf[i] = c.r->stack[c.st++];
+    } else if (c.gp + static_cast<int>(n) <= 6) {
+        for (size_t i = 0; i < n; i++)
+            buf[i] = c.r->gp[c.gp++];
+    } else {
+        for (size_t i = 0; i < n; i++)
+            buf[i] = c.r->stack[c.st++];
+    }
+    alignas(T) unsigned char b[sizeof(T)];
+    std::memcpy(b, buf, sizeof(T));
+    return *reinterpret_cast<T *>(b);
+}
+
 template <typename T> T sysv_next(sysv_cursor &c) {
-    if constexpr (std::is_floating_point_v<T>) {
+    if constexpr (is_agg_v<T>) {
+        return sysv_agg_next<T>(c);
+    } else if constexpr (std::is_floating_point_v<T>) {
         return float_from_raw<T>(c.fp < 8 ? c.r->fp[c.fp++] : c.r->stack[c.st++]);
     } else {
         uint64_t raw = c.gp < 6 ? c.r->gp[c.gp++] : c.r->stack[c.st++];
@@ -122,11 +176,15 @@ R call_host(void *target, std::tuple<A...> &t, std::index_sequence<I...>) {
 template <typename R, typename... A>
 void SHIM_MS_ABI fwd_dispatch(stub_ctx *c, void *rp) {
     auto *r = static_cast<sysv_regs *>(rp);
-    [[maybe_unused]] sysv_cursor cur{r};
+    [[maybe_unused]] sysv_cursor cur{r, sysv_hidden_ret_v<R> ? 1 : 0};
     std::tuple<A...> t{sysv_next<A>(cur)...};
     if constexpr (std::is_void_v<R>)
         call_host<R, A...>(c->target, t, std::index_sequence_for<A...>{});
-    else
+    else if constexpr (sysv_hidden_ret_v<R>) {
+        auto *out = reinterpret_cast<R *>(static_cast<uintptr_t>(r->gp[0]));
+        new (out) R(call_host<R, A...>(c->target, t, std::index_sequence_for<A...>{}));
+        r->ret_gp = r->gp[0];
+    } else
         store_ret<R>(r, call_host<R, A...>(c->target, t, std::index_sequence_for<A...>{}));
 }
 
@@ -154,10 +212,16 @@ void SHIM_MS_ABI fwd_dispatch_va(stub_ctx *c, void *rp) {
 
 template <typename R> constexpr bool ret_supported() {
     if constexpr (std::is_void_v<R>) return true;
+    else return supported_v<R> || agg_ret_fwd_v<R>;
+}
+
+template <typename R> constexpr bool ret_supported_scalar() {
+    if constexpr (std::is_void_v<R>) return true;
     else return supported_v<R>;
 }
 
-template <typename R, typename... A> constexpr bool all_supported_v = ret_supported<R>() && (supported_v<A> && ...);
+template <typename R, typename... A> constexpr bool all_supported_v = ret_supported<R>() && ((supported_v<A> || agg_param_fwd_v<A>) && ...);
+template <typename R, typename... A> constexpr bool all_supported_scalar_v = ret_supported_scalar<R>() && (supported_v<A> && ...);
 
 template <typename R, typename... A> void *wrap_fwd(R (SHIM_MS_ABI *fn)(A...)) {
     if constexpr (!all_supported_v<R, A...>) {
@@ -169,7 +233,7 @@ template <typename R, typename... A> void *wrap_fwd(R (SHIM_MS_ABI *fn)(A...)) {
 }
 
 template <typename R, typename... A> void *wrap_fwd(R (SHIM_MS_ABI *fn)(A..., ...)) {
-    if constexpr (!all_supported_v<R, A...>) {
+    if constexpr (!all_supported_scalar_v<R, A...>) {
         return reinterpret_cast<void *>(fn);
     } else {
         auto *ctx = new stub_ctx{&fwd_dispatch_va<R, A...>, reinterpret_cast<void *>(fn)};

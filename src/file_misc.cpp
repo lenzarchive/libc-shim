@@ -83,6 +83,13 @@ int shim::ioctl(int fd, bionic::ioctl_index cmd, void *arg) {
         __ms_u_long v = *(int *) arg;
         return ::ioctlsocket((SOCKET) fd, FIONBIO, &v);
     }
+    if (cmd == bionic::ioctl_index::FILE_NREAD) {
+        __ms_u_long v = 0;
+        if (::ioctlsocket((SOCKET) (unsigned) fd, FIONREAD, &v) != 0)
+            return -1;
+        *(int *) arg = (int) v;
+        return 0;
+    }
     errno = ENOSYS;
     return -1;
 }
@@ -157,8 +164,24 @@ int shim::open(const char *pathname, bionic::file_status_flags flags, ...) {
 
 #ifdef _WIN32
 int shim::openat(int dirfd, const char *pathname, bionic::file_status_flags flags, ...) {
-    errno = ENOSYS;
-    return -1;
+    va_list ap;
+    mode_t mode = 0;
+
+    int hflags = bionic::to_host_file_status_flags(flags);
+    if (hflags & O_CREAT) {
+        va_start(ap, flags);
+        mode = (mode_t) va_arg(ap, int);
+        va_end(ap);
+    }
+
+    bool absolute = pathname && (pathname[0] == '/' || pathname[0] == '\\' || (pathname[0] && pathname[1] == ':'));
+    if (dirfd != -100 && !absolute) {
+        errno = ENOSYS;
+        return -1;
+    }
+    int ret = ::open(iorewrite0(pathname).data(), hflags, mode);
+    bionic::update_errno();
+    return ret;
 }
 #else
 int shim::openat(int dirfd, const char *pathname, bionic::file_status_flags flags, ...) {
@@ -195,10 +218,23 @@ int shim::open_3(const char *pathname, bionic::file_status_flags flags, int mode
 
 #ifdef _WIN32
 int shim::fcntl(int fd, bionic::fcntl_index cmd, void *arg) {
-    if (cmd == bionic::fcntl_index::SETFD)
-        return 0;
-    errno = ENOSYS;
-    return -1;
+    switch (cmd) {
+        case bionic::fcntl_index::GETFD:
+        case bionic::fcntl_index::SETFD:
+        case bionic::fcntl_index::GETFL:
+            return 0;
+        case bionic::fcntl_index::SETFL: {
+            int type = 0;
+            int len = sizeof(type);
+            if (::getsockopt((SOCKET) (unsigned) fd, SOL_SOCKET, SO_TYPE, (char *) &type, &len) != 0)
+                return 0;
+            __ms_u_long v = ((uint32_t) (size_t) arg & (uint32_t) bionic::file_status_flags::NONBLOCK) ? 1 : 0;
+            return ::ioctlsocket((SOCKET) (unsigned) fd, FIONBIO, &v) == 0 ? 0 : -1;
+        }
+        default:
+            errno = ENOSYS;
+            return -1;
+    }
 }
 #else
 int shim::fcntl(int fd, bionic::fcntl_index cmd, void *arg) {

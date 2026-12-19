@@ -28,6 +28,7 @@ namespace shim {
 
         enum class ioctl_index : uint64_t {
             FILE_NBIO = 0x5421,
+            FILE_NREAD = 0x541B,
 
             SOCKET_CGIFCONF = 0x8912,
             SOCKET_CGIFNETMASK = 0x891b
