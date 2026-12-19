@@ -1,5 +1,5 @@
 name: build
-on: [push, workflow_dispatch]
+on: [push]
 jobs:
   mingw:
     runs-on: windows-latest
@@ -28,6 +28,19 @@ jobs:
           path: mcpelauncher-common
       - uses: actions/checkout@v4
         with:
+          repository: lenzarchive/libjnivm
+          path: libjnivm
+      - uses: actions/checkout@v4
+        with:
+          repository: lenzarchive/minecraft-imported-symbols
+          path: minecraft-imported-symbols
+      - uses: actions/checkout@v4
+        with:
+          repository: lenzarchive/mcpelauncher-core
+          ref: windows-port
+          path: mcpelauncher-core
+      - uses: actions/checkout@v4
+        with:
           repository: lenzarchive/mcpelauncher-linker
           ref: windows-port
           path: mcpelauncher-linker
@@ -36,7 +49,7 @@ jobs:
         with:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-zlib
-      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nadd_subdirectory(logger)\nadd_subdirectory(file-util)\nadd_subdirectory(mcpelauncher-common)\nadd_subdirectory(mcpelauncher-linker)\nadd_subdirectory(libc-shim)\n' > CMakeLists.txt
+      - run: printf 'cmake_minimum_required(VERSION 3.13)\nproject(ci LANGUAGES C CXX)\nadd_subdirectory(logger)\nadd_subdirectory(file-util)\nadd_subdirectory(mcpelauncher-common)\nadd_subdirectory(mcpelauncher-linker)\nadd_subdirectory(libc-shim)\nadd_subdirectory(libjnivm)\nadd_subdirectory(minecraft-imported-symbols)\nadd_subdirectory(mcpelauncher-core)\n' > CMakeLists.txt
       - run: set -o pipefail; cmake -S . -B build -G Ninja 2>&1 | tee build.log
       - run: set -o pipefail; cmake --build build -- -k 0 2>&1 | tee -a build.log
       - if: always()
