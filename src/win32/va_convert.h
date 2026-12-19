@@ -278,5 +278,87 @@ inline bool convert_scanf(const char *fmt, sysv_va *ap, std::string &out, std::v
     return true;
 }
 
+
+inline bool utf32_to_utf8(const char32_t *in, std::string &out) {
+    for (; *in; in++) {
+        char32_t c = *in;
+        if (c < 0x80) {
+            out += (char) c;
+        } else if (c < 0x800) {
+            out += (char) (0xC0 | (c >> 6));
+            out += (char) (0x80 | (c & 0x3F));
+        } else if (c < 0x10000) {
+            if (c >= 0xD800 && c < 0xE000)
+                return false;
+            out += (char) (0xE0 | (c >> 12));
+            out += (char) (0x80 | ((c >> 6) & 0x3F));
+            out += (char) (0x80 | (c & 0x3F));
+        } else if (c < 0x110000) {
+            out += (char) (0xF0 | (c >> 18));
+            out += (char) (0x80 | ((c >> 12) & 0x3F));
+            out += (char) (0x80 | ((c >> 6) & 0x3F));
+            out += (char) (0x80 | (c & 0x3F));
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline std::u32string utf8_to_utf32(const std::string &in) {
+    std::u32string out;
+    size_t i = 0;
+    while (i < in.size()) {
+        unsigned char c = (unsigned char) in[i];
+        int n = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : -1;
+        if (n < 0 || i + n >= in.size()) {
+            out += (char32_t) 0xFFFD;
+            i++;
+            continue;
+        }
+        char32_t v = n == 0 ? c : n == 1 ? (c & 0x1F) : n == 2 ? (c & 0x0F) : (c & 0x07);
+        bool ok = true;
+        for (int k = 1; k <= n; k++) {
+            unsigned char d = (unsigned char) in[i + k];
+            if ((d & 0xC0) != 0x80) {
+                ok = false;
+                break;
+            }
+            v = (v << 6) | (d & 0x3F);
+        }
+        if (!ok) {
+            out += (char32_t) 0xFFFD;
+            i++;
+            continue;
+        }
+        out += v;
+        i += n + 1;
+    }
+    return out;
+}
+
+inline bool wide_fmt_supported(const std::string &fmt) {
+    const char *p = fmt.c_str();
+    while (*p) {
+        if (*p++ != '%')
+            continue;
+        if (*p == '%') {
+            p++;
+            continue;
+        }
+        while (*p && std::strchr("0123456789$-+ #'.*hjzt", *p))
+            p++;
+        bool l = false;
+        while (*p == 'l' || *p == 'L' || *p == 'q') {
+            l |= *p == 'l';
+            p++;
+        }
+        if (*p == 'S' || *p == 'C' || (l && (*p == 's' || *p == 'c')))
+            return false;
+        if (*p)
+            p++;
+    }
+    return true;
+}
 }
 }

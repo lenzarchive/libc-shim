@@ -104,5 +104,26 @@ int __vsnprintf_chk(char *dst, size_t in_len, int, size_t max_len, const char *f
     return winva::vsnprintf(dst, in_len, fmt, ap);
 }
 
+int vswprintf(char32_t *buf, size_t n, const char32_t *fmt, sysv_va *ap) {
+    std::string nfmt;
+    if (!win32::utf32_to_utf8(fmt, nfmt) || !win32::wide_fmt_supported(nfmt)) { errno = EINVAL; return -1; }
+    printf_args a(nfmt.c_str(), ap);
+    if (!a.ok) { errno = EINVAL; return -1; }
+    int len = ::vsnprintf(nullptr, 0, a.fmt.c_str(), a.ms());
+    if (len < 0)
+        return -1;
+    std::string tmp((size_t) len + 1, '\0');
+    ::vsnprintf(&tmp[0], tmp.size(), a.fmt.c_str(), a.ms());
+    tmp.resize((size_t) len);
+    std::u32string w = win32::utf8_to_utf32(tmp);
+    if (n == 0)
+        return -1;
+    size_t cnt = w.size() < n - 1 ? w.size() : n - 1;
+    for (size_t i = 0; i < cnt; i++)
+        buf[i] = w[i];
+    buf[cnt] = 0;
+    return cnt < w.size() ? -1 : (int) w.size();
+}
+
 }
 }

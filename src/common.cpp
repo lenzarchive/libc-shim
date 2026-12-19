@@ -1171,6 +1171,8 @@ void shim::add_wchar_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"wcstold", wcstold},
 #if LIBC_SHIM_DEFINE_VARIADIC
         {"swprintf", swprintf},
+#elif defined(_WIN32)
+        {"swprintf", abi::va_wrap(winva::vswprintf)},
 #endif
         {"wcscoll_l", ::wcscoll_l},
         {"wcsxfrm_l", ::wcsxfrm_l},

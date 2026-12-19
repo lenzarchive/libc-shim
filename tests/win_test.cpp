@@ -61,6 +61,17 @@ static void test_printf() {
     CHECK(std::string(b) == "x 5");
     f(b, sizeof(b), "%3$*1$.*2$f|", 8, 2, 3.14159);
     CHECK(std::string(b) == "    3.14|");
+    auto sw = sym<int (SV *)(char32_t *, size_t, const char32_t *, ...)>("swprintf");
+    if (sw) {
+        char32_t wb[32] = {};
+        int wn = sw(wb, 32, U"%d|%s|%.1f|%ld", 42, "h\xC3\xA9", 2.5, 5000000000LL);
+        CHECK(wn == 20);
+        CHECK(std::u32string(wb) == std::u32string(U"42|h\u00e9|2.5|5000000000"));
+        char32_t sb[4] = {};
+        CHECK(sw(sb, 4, U"%d", 12345) == -1);
+        CHECK(std::u32string(sb) == std::u32string(U"123"));
+        CHECK(sw(wb, 32, U"%ls", wb) == -1);
+    }
     auto sc = sym<int (SV *)(const char *, const char *, ...)>("sscanf");
     if (!sc) return;
     int a = 0;
