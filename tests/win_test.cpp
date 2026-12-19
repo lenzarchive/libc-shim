@@ -1,4 +1,9 @@
 #include <libc_shim.h>
+#include <libc_shim_abi.h>
+#include <fcntl.h>
+#include <io.h>
+#include <stdio.h>
+#include <windows.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -169,6 +174,204 @@ static void test_pthread() {
     CHECK(val == 99 && ret == (void *) 7);
 }
 
+namespace abi = shim::abi;
+
+struct SI4 { int a; };
+struct SI8 { int a, b; };
+struct SI16 { long long a, b; };
+struct SF8 { float x, y; };
+struct SBig { long long a, b, c; };
+
+namespace shim::abi {
+template <> inline constexpr bool int_struct_v<SI4> = true;
+template <> inline constexpr bool int_struct_v<SI8> = true;
+template <> inline constexpr bool int_struct_v<SI16> = true;
+}
+
+static SI8 h_i8(SI4 a, SI8 b, int c) { return SI8{a.a + b.a, b.b + c}; }
+static SI4 h_i4(SI16 a, int z) { return SI4{(int) (a.a + a.b + z)}; }
+static SBig h_big(SBig a, int n, SBig b) { return SBig{a.a + b.a + n, a.b + b.b, a.c + b.c}; }
+static long long h_mix(int a, SI16 b, SBig c, long long d) { return a + b.a + b.b + c.a + c.b + c.c + d; }
+
+static SI8 SV g_i8(SI8 a, int n) { return SI8{a.a + n, a.b * 2}; }
+static SF8 SV g_f8(SF8 f, double d) { return SF8{f.x + (float) d, f.y * 2}; }
+static SBig SV g_big(SI16 a, SBig b, int n) { return SBig{a.a + n, a.b + b.a, b.b + b.c}; }
+static long long SV g_sum(int a, SBig b, SI16 c, SI8 d, int e, int f) { return a + b.a + b.b + b.c + c.a + c.b + d.a + d.b + e + f; }
+
+static void test_struct_abi() {
+    static_assert(abi::all_supported_v<SI8, SI4, SI8, int>);
+    static_assert(abi::all_supported_v<SBig, SBig, int, SBig>);
+    static_assert(!abi::all_supported_v<SF8, int>);
+    static_assert(!abi::all_supported_v<SI16, int>);
+    static_assert(abi::all_supported_v<void, void *, int, double>);
+    {
+        abi::stub_ctx c{nullptr, (void *) &h_i8};
+        abi::sysv_regs r{};
+        r.gp[0] = 10;
+        r.gp[1] = ((uint64_t) 7 << 32) | 5;
+        r.gp[2] = 100;
+        abi::fwd_dispatch<SI8, SI4, SI8, int>(&c, &r);
+        SI8 o;
+        memcpy(&o, &r.ret_gp, 8);
+        CHECK(o.a == 15 && o.b == 107);
+    }
+    {
+        abi::stub_ctx c{nullptr, (void *) &h_i4};
+        abi::sysv_regs r{};
+        r.gp[0] = 1000;
+        r.gp[1] = 2000;
+        r.gp[2] = 3;
+        abi::fwd_dispatch<SI4, SI16, int>(&c, &r);
+        SI4 o;
+        memcpy(&o, &r.ret_gp, 4);
+        CHECK(o.a == 3003);
+    }
+    {
+        abi::stub_ctx c{nullptr, (void *) &h_big};
+        SBig out{};
+        uint64_t st[6] = {1, 2, 3, 10, 20, 30};
+        abi::sysv_regs r{};
+        r.gp[0] = (uint64_t) (uintptr_t) &out;
+        r.gp[1] = 4;
+        r.stack = st;
+        abi::fwd_dispatch<SBig, SBig, int, SBig>(&c, &r);
+        CHECK(out.a == 15 && out.b == 22 && out.c == 33 && r.ret_gp == (uint64_t) (uintptr_t) &out);
+    }
+    {
+        abi::stub_ctx c{nullptr, (void *) &h_mix};
+        uint64_t st[3] = {1, 2, 3};
+        abi::sysv_regs r{};
+        r.gp[0] = 1;
+        r.gp[1] = 10;
+        r.gp[2] = 20;
+        r.gp[3] = 1000;
+        r.stack = st;
+        abi::fwd_dispatch<long long, int, SI16, SBig, long long>(&c, &r);
+        CHECK((long long) r.ret_gp == 1 + 10 + 20 + 1 + 2 + 3 + 1000);
+    }
+    {
+        abi::stub_ctx c{nullptr, (void *) &g_i8};
+        abi::ms_regs r{};
+        r.gp[0] = ((uint64_t) 6 << 32) | 4;
+        r.gp[1] = 10;
+        abi::rev_dispatch<SI8, SI8, int>(&c, &r);
+        SI8 o;
+        memcpy(&o, &r.ret_gp, 8);
+        CHECK(o.a == 14 && o.b == 12);
+    }
+    {
+        abi::stub_ctx c{nullptr, (void *) &g_f8};
+        abi::ms_regs r{};
+        float xy[2] = {1.5f, 3.f};
+        memcpy(&r.gp[0], xy, 8);
+        double d = 2.0;
+        memcpy(&r.fp[1], &d, 8);
+        abi::rev_dispatch<SF8, SF8, double>(&c, &r);
+        SF8 o;
+        memcpy(&o, &r.ret_gp, 8);
+        CHECK(o.x == 3.5f && o.y == 6.f);
+    }
+    {
+        abi::stub_ctx c{nullptr, (void *) &g_big};
+        abi::ms_regs r{};
+        SBig out{};
+        SI16 a{100, 200};
+        SBig b{1, 2, 3};
+        r.gp[0] = (uint64_t) (uintptr_t) &out;
+        r.gp[1] = (uint64_t) (uintptr_t) &a;
+        r.gp[2] = (uint64_t) (uintptr_t) &b;
+        r.gp[3] = 7;
+        abi::rev_dispatch<SBig, SI16, SBig, int>(&c, &r);
+        CHECK(out.a == 107 && out.b == 201 && out.c == 5 && r.ret_gp == (uint64_t) (uintptr_t) &out);
+    }
+    {
+        abi::stub_ctx c{nullptr, (void *) &g_sum};
+        abi::ms_regs r{};
+        SBig b{1, 2, 3};
+        SI16 cc{10, 20};
+        uint64_t st[2] = {5, 6};
+        r.gp[0] = 1;
+        r.gp[1] = (uint64_t) (uintptr_t) &b;
+        r.gp[2] = (uint64_t) (uintptr_t) &cc;
+        r.gp[3] = ((uint64_t) 40 << 32) | 30;
+        r.stack = st;
+        abi::rev_dispatch<long long, int, SBig, SI16, SI8, int, int>(&c, &r);
+        CHECK((long long) r.ret_gp == 1 + 1 + 2 + 3 + 10 + 20 + 30 + 40 + 5 + 6);
+    }
+}
+
+static void test_stubs() {
+    auto fm = sym<int (SV *)(const char *, const char *, int)>("fnmatch");
+    if (fm) {
+        CHECK(fm("*.txt", "a.txt", 0) == 0);
+        CHECK(fm("a?c", "abd", 0) == 1);
+        CHECK(fm("[a-c]x", "bx", 0) == 0);
+        CHECK(fm("*/b", "a/b", 2) == 0);
+        CHECK(fm("*", "a/b", 2) == 1);
+        CHECK(fm("*", ".h", 4) == 1);
+    }
+    auto sp = sym<char *(SV *)(const char *, const char *, void *)>("strptime");
+    if (sp) {
+        alignas(8) unsigned char tm[64];
+        memset(tm, 0, sizeof(tm));
+        const char *s = "2024-02-29 13:45:10";
+        char *e = sp(s, "%Y-%m-%d %H:%M:%S", tm);
+        CHECK(e == s + 19);
+        int *t = (int *) tm;
+        CHECK(t[5] == 124 && t[4] == 1 && t[3] == 29 && t[2] == 13 && t[1] == 45 && t[0] == 10);
+        CHECK(t[6] == 4 && t[7] == 59);
+        CHECK(sp("x", "%Y", tm) == nullptr);
+    }
+    auto sf = sym<int (SV *)(int, int, long long *, size_t)>("sendfile");
+    auto oa = sym<int (SV *)(int, const char *, int, ...)>("openat");
+    int in = _open("wt_in.tmp", _O_RDWR | _O_CREAT | _O_TRUNC | _O_BINARY, 0600);
+    int out = _open("wt_out.tmp", _O_RDWR | _O_CREAT | _O_TRUNC | _O_BINARY, 0600);
+    CHECK(in >= 0 && out >= 0);
+    if (sf && in >= 0 && out >= 0) {
+        CHECK(_write(in, "0123456789", 10) == 10);
+        _lseek(in, 0, SEEK_SET);
+        long long off = 2;
+        CHECK(sf(out, in, &off, 5) == 5);
+        CHECK(off == 7);
+        CHECK(_lseek(in, 0, SEEK_CUR) == 0);
+        char b[8] = {};
+        _lseek(out, 0, SEEK_SET);
+        CHECK(_read(out, b, 8) == 5);
+        CHECK(memcmp(b, "23456", 5) == 0);
+    }
+    if (oa) {
+        int fd = oa(-100, "wt_in.tmp", 0);
+        CHECK(fd >= 0);
+        if (fd >= 0) _close(fd);
+        CHECK(oa(5, "relative_name", 0) == -1);
+    }
+    if (in >= 0) _close(in);
+    if (out >= 0) _close(out);
+    remove("wt_in.tmp");
+    remove("wt_out.tmp");
+    auto spr = sym<int (SV *)(int, int, int, int *)>("socketpair");
+    auto snd = sym<long long (SV *)(int, const void *, size_t, int)>("send");
+    auto fc = sym<int (SV *)(int, int, void *)>("fcntl");
+    auto io = sym<int (SV *)(int, int, void *)>("ioctl");
+    auto cl = sym<int (SV *)(int)>("close");
+    if (spr && snd && fc && io && cl) {
+        int sv[2] = {-1, -1};
+        CHECK(spr(1, 1, 0, sv) == 0);
+        CHECK(fc(sv[1], 4, (void *) 04000) == 0);
+        CHECK(snd(sv[0], "abc", 3, 0) == 3);
+        int n = 0;
+        for (int i = 0; i < 100 && n != 3; i++) {
+            io(sv[1], 0x541B, &n);
+            if (n != 3) Sleep(10);
+        }
+        CHECK(n == 3);
+        cl(sv[0]);
+        cl(sv[1]);
+    }
+    auto pr = sym<int (SV *)(int, int, int)>("setpriority");
+    if (pr) CHECK(pr(0, 0, 0) == 0);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     for (auto &s : shim::get_shimmed_symbols())
@@ -182,6 +385,8 @@ int main() {
     test_epoll();
     test_misc();
     test_pthread();
+    test_stubs();
+    test_struct_abi();
     if (fails)
         printf("TESTFAIL total %d\n", fails);
     else
