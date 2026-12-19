@@ -1,4 +1,5 @@
 #include <libc_shim.h>
+#include <libc_shim_abi.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,8 @@ extern "C" {
 void *__loader_dlopen(const char *filename, int flags, const void *caller_addr);
 void *__loader_dlsym(void *handle, const char *symbol, const void *caller_addr);
 char *__loader_dlerror();
+struct dl_phdr_info;
+int __loader_dl_iterate_phdr(int (*cb)(struct dl_phdr_info *, size_t, void *), void *data);
 int __loader_dlclose(void *handle);
 }
 
@@ -60,6 +63,7 @@ int main() {
         for (auto &s : shim::get_shimmed_symbols())
             syms[s.name] = s.value;
         printf("TESTSTEP symbols=%zu\n", syms.size());
+        syms["dl_iterate_phdr"] = shim::abi::wrap_fwd(&__loader_dl_iterate_phdr);
         STEP("linker_init");
         linker::init();
         STEP("load_libc");
