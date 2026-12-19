@@ -126,8 +126,8 @@ jobs:
             echo "TESTNDK needed $f: $("$R" -d "$f" | grep NEEDED | sed 's/.*\[//; s/\]//' | tr '\n' ' ')" | tee -a build.log
           done
           echo "TESTNDK tls_segments=$("$R" -l libc++_shared.so | grep -c '^ *TLS' || true)" | tee -a build.log
-          und() { "$R" --dyn-syms --wide "$1" | awk '$7=="UND" && $5!="WEAK" && $8!="" {print $8}'; }
-          def() { "$R" --dyn-syms --wide "$1" | awk '$7!="UND" && $8!="" {print $8}'; }
+          und() { "$R" --dyn-syms --wide "$1" | awk '$7=="UND" && $5!="WEAK" && $8!="" {n=$8; sub(/@.*/,"",n); print n}'; }
+          def() { "$R" --dyn-syms --wide "$1" | awk '$7!="UND" && $8!="" {n=$8; sub(/@.*/,"",n); print n}'; }
           { und libc++_shared.so; und ndktest.so; } | LC_ALL=C sort -u > und_all.txt
           { def libc++_shared.so; def ndktest.so; } | LC_ALL=C sort -u > def_all.txt
           LC_ALL=C comm -23 und_all.txt def_all.txt > ndk_und.txt
@@ -163,13 +163,8 @@ jobs:
         run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '21,30p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '31,40p' | while IFS= read -r l; do echo "::error::$l"; done
-      - if: always()
-        shell: bash
-        run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '41,50p' | while IFS= read -r l; do echo "::error::$l"; done
-      - if: always()
-        shell: bash
         run: (grep -E "TESTNDK" build.log || true) | cut -c1-250 | sed -E 's/%/%25/g' | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "TESTNDK" build.log || true) | cut -c1-250 | sed -E 's/%/%25/g' | awk '!s[$0]++' | sed -n '11,20p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: |
+          if [ -f ndk_missing.txt ]; then echo "::error::TESTNDK missing $(wc -l < ndk_missing.txt) names: $(tr '\n' ' ' < ndk_missing.txt)"; fi

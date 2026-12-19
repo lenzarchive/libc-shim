@@ -129,26 +129,19 @@ int main() {
             STEP("ndk");
             if (FILE *uf = fopen("ndk_und.txt", "r")) {
                 char line[512];
-                std::string row = "TESTNDK nosym:";
-                int total = 0, rows = 0;
+                FILE *mf = fopen("ndk_missing.txt", "w");
+                int total = 0;
                 while (fgets(line, sizeof(line), uf)) {
                     line[strcspn(line, "\r\n")] = 0;
                     if (!*line || syms.count(line) || msyms.count(line) || !strncmp(line, "__loader_", 9) || !strncmp(line, "dl", 2))
                         continue;
                     total++;
-                    if (rows < 6) {
-                        row += " ";
-                        row += line;
-                        if (row.size() > 180) {
-                            printf("%s\n", row.c_str());
-                            row = "TESTNDK nosym:";
-                            rows++;
-                        }
-                    }
+                    if (mf)
+                        fprintf(mf, "%s\n", line);
                 }
                 fclose(uf);
-                if (row != "TESTNDK nosym:" && rows < 6)
-                    printf("%s\n", row.c_str());
+                if (mf)
+                    fclose(mf);
                 printf("TESTNDK nosym_total=%d\n", total);
             } else {
                 printf("TESTNDK no ndk_und.txt\n");
