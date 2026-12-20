@@ -5,11 +5,15 @@
 #include <algorithm>
 #include <cerrno>
 #include <climits>
+#include <fcntl.h>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <vector>
 #include "fdops.h"
+
+extern "C" unsigned char __stdcall SystemFunction036(void *, unsigned long);
 
 namespace {
 
@@ -43,6 +47,14 @@ std::shared_ptr<epoll_inst> find_ep(int fd) {
     return it == g_eps.end() ? nullptr : it->second;
 }
 
+std::mutex g_rand_mutex;
+std::set<int> g_rand_fds;
+
+bool is_rand_fd(int fd) {
+    std::lock_guard<std::mutex> lock(g_rand_mutex);
+    return g_rand_fds.count(fd) != 0;
+}
+
 bool is_socket(int fd) {
     if (fd < 3)
         return false;
@@ -53,7 +65,21 @@ bool is_socket(int fd) {
 
 }
 
+int shim::winfd::open_random() {
+    int fd = ::_open("NUL", _O_RDONLY | _O_BINARY);
+    if (fd < 0)
+        return -1;
+    std::lock_guard<std::mutex> lock(g_rand_mutex);
+    g_rand_fds.insert(fd);
+    return fd;
+}
+
 int shim::winfd::close(int fd) {
+    {
+        std::lock_guard<std::mutex> lock(g_rand_mutex);
+        if (g_rand_fds.erase(fd))
+            return ::close(fd);
+    }
     {
         std::lock_guard<std::mutex> lock(g_eps_mutex);
         if (g_eps.erase(fd))
@@ -65,6 +91,19 @@ int shim::winfd::close(int fd) {
 }
 
 ssize_t shim::winfd::read(int fd, void *buf, size_t n) {
+    if (is_rand_fd(fd)) {
+        unsigned char *p = (unsigned char *) buf;
+        size_t total = 0;
+        while (total < n) {
+            unsigned long c = (unsigned long) std::min<size_t>(n - total, 65536);
+            if (!SystemFunction036(p + total, c)) {
+                errno = EIO;
+                return total ? (ssize_t) total : -1;
+            }
+            total += c;
+        }
+        return (ssize_t) total;
+    }
     if (is_socket(fd)) {
         int r = ::recv((SOCKET) (unsigned) fd, (char *) buf, (int) std::min<size_t>(n, INT_MAX), 0);
         return r < 0 ? -1 : r;

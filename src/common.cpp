@@ -588,7 +588,11 @@ int shim::gettimeofday(bionic::timeval *tv, void *p) {
 }
 
 ssize_t shim::__read_chk(int fd, void *buf, size_t count, size_t buf_size) {
+#ifdef _WIN32
+    return winfd::read(fd, buf, count);
+#else
     return read(fd, buf, count);
+#endif
 }
 
 ssize_t shim::__recvfrom_chk(int socket, void* buf, size_t len, size_t buf_size,

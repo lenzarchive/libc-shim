@@ -20,6 +20,12 @@
 #include <io.h>
 #include <vector>
 #include "win32/fdops.h"
+
+#ifdef _WIN32
+static bool is_random_device(const char *p) {
+    return p && (strcmp(p, "/dev/urandom") == 0 || strcmp(p, "/dev/random") == 0);
+}
+#endif
 #endif
 
 using namespace shim;
@@ -159,6 +165,10 @@ int shim::open(const char *pathname, bionic::file_status_flags flags, ...) {
         va_end(ap);
     }
 
+#ifdef _WIN32
+    if (is_random_device(pathname))
+        return winfd::open_random();
+#endif
     int ret = ::open(iorewrite0(pathname).data(), hflags, mode);
     bionic::update_errno();
     return ret;
@@ -181,6 +191,10 @@ int shim::openat(int dirfd, const char *pathname, bionic::file_status_flags flag
         errno = ENOSYS;
         return -1;
     }
+#ifdef _WIN32
+    if (is_random_device(pathname))
+        return winfd::open_random();
+#endif
     int ret = ::open(iorewrite0(pathname).data(), hflags, mode);
     bionic::update_errno();
     return ret;
@@ -206,6 +220,10 @@ int shim::openat(int dirfd, const char *pathname, bionic::file_status_flags flag
 
 int shim::open_2(const char *pathname, bionic::file_status_flags flags) {
     int hflags = bionic::to_host_file_status_flags(flags);
+#ifdef _WIN32
+    if (is_random_device(pathname))
+        return winfd::open_random();
+#endif
     int ret = ::open(pathname, hflags, 0);
     bionic::update_errno();
     return ret;
@@ -213,6 +231,10 @@ int shim::open_2(const char *pathname, bionic::file_status_flags flags) {
 
 int shim::open_3(const char *pathname, bionic::file_status_flags flags, int mode) {
     int hflags = bionic::to_host_file_status_flags(flags);
+#ifdef _WIN32
+    if (is_random_device(pathname))
+        return winfd::open_random();
+#endif
     int ret = ::open(iorewrite0(pathname).data(), hflags, mode);
     bionic::update_errno();
     return ret;
