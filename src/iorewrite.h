@@ -2,11 +2,15 @@
 #include <libc_shim.h>
 #include <cstring>
 
+static bool iorewrite_abs(const char * p) {
+    return p[0] == '/' || p[0] == '\\' || (p[0] && p[1] == ':');
+}
+
 static std::string iorewrite0(const char * path) {
     auto len = path ? strlen(path) : 0;
     if(len > 0) {
         for(auto&& kv : shim::rewrite_filesystem_access) {
-            if (path[0] != '/' && kv.first == ".") {
+            if (!iorewrite_abs(path) && kv.first == ".") {
                 return kv.second + path;
             }
             if (len >= kv.first.size() && !memcmp(path, kv.first.data(), kv.first.size()) && kv.second.rfind(kv.first.data(), 0)) {
