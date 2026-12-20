@@ -201,6 +201,8 @@ int bionic::to_host_rlimit_resource(shim::bionic::rlimit_resource r) {
 }
 
 void bionic::on_stack_chk_fail() {
+    printf("TESTNDK STACKCHKFAIL ret=%p\n", __builtin_return_address(0));
+    fflush(stdout);
     fprintf(stderr, "stack corruption has been detected\n");
     abort();
 }
