@@ -3,6 +3,8 @@
 
 #include <log.h>
 #include <stdexcept>
+#include <mutex>
+#include <vector>
 #include "common.h"
 #include "pthreads.h"
 #include "semaphore.h"
@@ -125,10 +127,34 @@ extern "C" long __divdi3(long a, long b);
 
 extern "C" int __cxa_atexit(void (*)(void*), void*, void*);
 #ifdef _WIN32
-static void win_cxa_finalize(void *) {}
+namespace {
+struct atexit_entry { void (*f)(void*); void *o; void *d; };
+std::mutex atexit_mtx;
+std::vector<atexit_entry> atexit_list;
+}
+static int win_cxa_atexit(void (*f)(void*), void *o, void *d) {
+    std::lock_guard<std::mutex> l(atexit_mtx);
+    atexit_list.push_back({f, o, d});
+    return 0;
+}
+static void win_cxa_finalize(void *d) {
+    for (;;) {
+        atexit_entry e;
+        {
+            std::lock_guard<std::mutex> l(atexit_mtx);
+            size_t i = atexit_list.size();
+            while (i > 0 && d && atexit_list[i - 1].d != d)
+                i--;
+            if (i == 0)
+                return;
+            e = atexit_list[i - 1];
+            atexit_list.erase(atexit_list.begin() + (i - 1));
+        }
+        e.f(e.o);
+    }
+}
 extern "C" int __cxa_thread_atexit(void (*)(void*), void*, void*);
 static int win_cxa_thread_atexit(void (*f)(void*), void *o, void *) { return __cxa_thread_atexit(f, o, nullptr); }
-static int win_cxa_atexit(void (*f)(void*), void *o, void *) { return __cxa_atexit(f, o, nullptr); }
 #else
 extern "C" void __cxa_finalize(void * d);
 #endif
