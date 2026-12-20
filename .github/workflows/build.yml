@@ -192,19 +192,3 @@ jobs:
       - if: always()
         shell: bash
         run: (grep -E "TESTBT" build.log || true) | cut -c1-200 | sed -E 's/%/%25/g' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
-      - if: always()
-        shell: bash
-        run: (grep -A9 "TESTSTEP dlopen_cxx" build.log || true) | cut -c1-250 | sed -E 's/%/%25/g' | while IFS= read -r l; do echo "::error::$l"; done
-      - if: always()
-        shell: bash
-        run: |
-          l=$(grep -o 'TESTABT.*' build.log | head -1 | sed -E 's/TESTABT step=[^ ]*//' || true)
-          [ -n "$l" ] || exit 0
-          e=build/libc-shim/libc-shim-linker-test.exe
-          ib=$(objdump -p $e | awk '/^ImageBase/{print $2}')
-          nm -C -n $e > syms.txt 2>/dev/null || true
-          echo "::error::ABTINFO ib=$ib nsyms=$(wc -l < syms.txt) debug=$(objdump -h $e | grep -c debug_info)"
-          for a in $(echo $l | tr ' ' '\n' | awk '!s[$0]++'); do
-            t=$(printf '%016x' $((0x$ib + 0x$a)))
-            awk -v t=$t 'length($1)==16 {if ($1<=t) last=$0; else {print last; exit}}' syms.txt | cut -c1-90 | sed "s/^/$a /"
-          done | paste -d'|' - - - | sed -E 's/%/%25/g' | while IFS= read -r x; do echo "::error::ABT $x"; done | head -9
