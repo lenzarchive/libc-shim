@@ -181,7 +181,7 @@ jobs:
         run: (grep -E "error|Error|undefined reference|multiple definition|TESTFAIL|TESTSTEP|TESTOK" build.log || true) | sed -E 's/^.*(undefined reference to)/\1/; s@[A-Za-z]:[^ ()]*[/\\]@@g; s/%/%25/g' | cut -c1-250 | awk '!s[$0]++' | sed -n '21,30p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
-        run: (grep -E "TESTNDK" build.log || true) | cut -c1-250 | sed -E 's/%/%25/g' | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
+        run: ({ grep "TESTNDK CRASH" build.log; grep -E "TESTNDK|TESTSTEP ndk_" build.log | grep -v "TESTNDK CRASH\|TESTNDK STACK"; } || true) | cut -c1-300 | sed -E 's/%/%25/g' | awk '!s[$0]++' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
       - if: always()
         shell: bash
         run: |
