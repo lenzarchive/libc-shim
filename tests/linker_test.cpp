@@ -1,3 +1,4 @@
+#include <csignal>
 #include <libc_shim.h>
 #include <libc_shim_abi.h>
 #include <cstdint>
@@ -86,8 +87,30 @@ static LONG WINAPI on_first_chance(EXCEPTION_POINTERS *e) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+static void on_abort(int) {
+    CONTEXT c;
+    RtlCaptureContext(&c);
+    uintptr_t base = (uintptr_t) GetModuleHandleA(nullptr);
+    const uint64_t *sp = (const uint64_t *) c.Rsp;
+    printf("TESTABT step=%s", cur_step);
+    int found = 0;
+    for (int i = 0; i < 400 && found < 14; i++) {
+        if (IsBadReadPtr(sp + i, 8))
+            break;
+        uint64_t v = sp[i];
+        if (v > base && v < base + 0x10000000) {
+            printf(" %llx", (unsigned long long) (v - base));
+            found++;
+        }
+    }
+    printf("\n");
+    fflush(stdout);
+    ExitProcess(3);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    signal(SIGABRT, on_abort);
     SetUnhandledExceptionFilter(on_crash);
     AddVectoredExceptionHandler(1, on_first_chance);
     try {

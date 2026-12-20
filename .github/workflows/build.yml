@@ -195,3 +195,8 @@ jobs:
       - if: always()
         shell: bash
         run: (grep -A9 "TESTSTEP dlopen_cxx" build.log || true) | cut -c1-250 | sed -E 's/%/%25/g' | while IFS= read -r l; do echo "::error::$l"; done
+      - if: always()
+        shell: bash
+        run: |
+          l=$(grep -o 'TESTABT.*' build.log | head -1 | sed -E 's/TESTABT step=[^ ]*//' || true)
+          for a in $l; do echo "::error::ABT $a $(addr2line -f -C -e build/libc-shim/libc-shim-linker-test.exe $(printf '0x%x' $((0x140000000 + 0x$a))) | head -1 | cut -c1-120)"; done | head -10
