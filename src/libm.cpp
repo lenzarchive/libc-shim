@@ -119,6 +119,18 @@ std::vector<shim::shimmed_symbol> shim::get_libm_shimmed_symbols() {
         {"fmaf", +[](float x, float y, float z) -> float { return fmaf(x, y, z); }},
         {"nan", +[](const char *s) -> double { return nan(s); }},
         {"nanf", +[](const char *s) -> float { return nanf(s); }},
+        {"ldexp", +[](double x, int e) -> double { return ldexp(x, e); }},
+        {"ldexpf", +[](float x, int e) -> float { return ldexpf(x, e); }},
+        {"finite", +[](double x) -> int { return std::isfinite(x); }},
+        {"finitef", +[](float x) -> int { return std::isfinite(x); }},
+        {"isinf", +[](double x) -> int { return std::isinf(x); }},
+        {"isnan", +[](double x) -> int { return std::isnan(x); }},
+        {"__signbit", +[](double x) -> int { return std::signbit(x); }},
+        {"__signbitf", +[](float x) -> int { return std::signbit(x); }},
+        {"sincos", +[](double x, double *s, double *c) { *s = sin(x); *c = cos(x); }},
+        {"sincosf", +[](float x, float *s, float *c) { *s = sinf(x); *c = cosf(x); }},
+        {"drem", +[](double x, double y) -> double { return remainder(x, y); }},
+        {"dremf", +[](float x, float y) -> float { return remainderf(x, y); }},
     });
     return ret;
 }
