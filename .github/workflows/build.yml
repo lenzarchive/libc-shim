@@ -192,3 +192,6 @@ jobs:
       - if: always()
         shell: bash
         run: (grep -E "TESTBT" build.log || true) | cut -c1-200 | sed -E 's/%/%25/g' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
+      - if: always()
+        shell: bash
+        run: (grep -A9 "TESTSTEP dlopen_cxx" build.log || true) | cut -c1-250 | sed -E 's/%/%25/g' | while IFS= read -r l; do echo "::error::$l"; done
