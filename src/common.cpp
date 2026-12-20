@@ -128,6 +128,7 @@ extern "C" int __cxa_atexit(void (*)(void*), void*, void*);
 static void win_cxa_finalize(void *) {}
 extern "C" int __cxa_thread_atexit(void (*)(void*), void*, void*);
 static int win_cxa_thread_atexit(void (*f)(void*), void *o, void *) { return __cxa_thread_atexit(f, o, nullptr); }
+static int win_cxa_atexit(void (*f)(void*), void *o, void *) { return __cxa_atexit(f, o, nullptr); }
 #else
 extern "C" void __cxa_finalize(void * d);
 #endif
@@ -663,12 +664,13 @@ void shim::add_common_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 
         {"android_set_abort_message", android_set_abort_message},
 
-        {"__cxa_atexit", ::__cxa_atexit},
 #ifdef _WIN32
+        {"__cxa_atexit", win_cxa_atexit},
         {"__cxa_finalize", win_cxa_finalize},
         {"__cxa_thread_atexit", win_cxa_thread_atexit},
         {"__cxa_thread_atexit_impl", win_cxa_thread_atexit},
 #else
+        {"__cxa_atexit", ::__cxa_atexit},
         {"__cxa_finalize", ::__cxa_finalize},
 #endif
 
