@@ -15,7 +15,7 @@ asm(R"(
 shim_abi_entry:
     pushq %rbp
     movq %rsp, %rbp
-    subq $176, %rsp
+    subq $192, %rsp
     leaq 32(%rsp), %rax
     movq %rdi, 0(%rax)
     movq %rsi, 8(%rax)
@@ -35,11 +35,15 @@ shim_abi_entry:
     movq %rdx, 112(%rax)
     movq $0, 120(%rax)
     movq $0, 128(%rax)
+    movq $0, 136(%rax)
+    movq $0, 144(%rax)
     movq %rax, %rdx
     movq %r11, %rcx
     callq *(%r11)
     movq 152(%rsp), %rax
+    movq 168(%rsp), %rdx
     movq 160(%rsp), %xmm0
+    movq 176(%rsp), %xmm1
     leave
     ret
 .globl shim_abi_rentry

@@ -256,6 +256,67 @@ template <> inline constexpr bool int_struct_v<SI8> = true;
 template <> inline constexpr bool int_struct_v<SI16> = true;
 }
 
+struct SF16 { double x, y; };
+struct SF4x { float a, b, c, d; };
+struct SIF { long long a; double b; };
+struct SFI { double a; long long b; };
+struct SUnk { float a; int b; };
+
+namespace shim::abi {
+template <> inline constexpr bool sse_struct_v<SF8> = true;
+template <> inline constexpr bool sse_struct_v<SF16> = true;
+template <> inline constexpr bool sse_struct_v<SF4x> = true;
+template <> inline constexpr int sysv_sse_mask_v<SIF> = 2;
+template <> inline constexpr int sysv_sse_mask_v<SFI> = 1;
+}
+
+static SI16 SHIM_MS_ABI e_si16(SI16 a, int n) { return SI16{a.a + n, a.b * 2}; }
+static SF16 SHIM_MS_ABI e_sf16(SF16 a, double d) { return SF16{a.x + d, a.y * 2}; }
+static SF4x SHIM_MS_ABI e_sf4(SF4x a, float d) { return SF4x{a.a + d, a.b + d, a.c * 2, a.d * 3}; }
+static SIF SHIM_MS_ABI e_sif(SIF a, int n) { return SIF{a.a + n, a.b * 2}; }
+static SFI SHIM_MS_ABI e_sfi(SFI a, SIF b) { return SFI{a.a + b.b, a.b + b.a}; }
+static SF8 SHIM_MS_ABI e_sf8(SF8 a, SF8 b) { return SF8{a.x + b.x, a.y * b.y}; }
+static SI8 SHIM_MS_ABI e_si8(SI8 a, SI4 b) { return SI8{a.a + b.a, a.b * 2}; }
+static double SHIM_MS_ABI e_fpover(double a, double b, double c, double d, double e, double f, double g, double h, SF8 s, SF16 t) { return a + b + c + d + e + f + g + h + s.x + s.y + t.x + t.y; }
+static long long SHIM_MS_ABI e_gpover(long long a, long long b, long long c, long long d, long long e, SI16 s, SIF t, int z) { return a + b + c + d + e + s.a + s.b + t.a + (long long) t.b + z; }
+static long long SHIM_MS_ABI e_mixarg(SIF a, SFI b, SI16 c, SF16 d, int z) { return a.a + (long long) a.b + (long long) b.a + b.b + c.a + c.b + (long long) d.x + (long long) d.y + z; }
+
+static void test_struct_e2e() {
+    static_assert(abi::all_supported_v<SI16, SI16, int>);
+    static_assert(abi::all_supported_v<SF8, SF8, SF8>);
+    static_assert(abi::all_supported_v<SF16, SF16, double>);
+    static_assert(abi::all_supported_v<SIF, SFI, SIF>);
+    static_assert(!abi::all_supported_v<SUnk, int>);
+    static_assert(!abi::all_supported_v<int, SUnk>);
+    auto f1 = (SI16 (SV *)(SI16, int)) abi::wrap_fwd(&e_si16);
+    SI16 r1 = f1(SI16{10, 20}, 5);
+    CHECK(r1.a == 15 && r1.b == 40);
+    auto f2 = (SF16 (SV *)(SF16, double)) abi::wrap_fwd(&e_sf16);
+    SF16 r2 = f2(SF16{1.5, 2.5}, 0.5);
+    CHECK(r2.x == 2.0 && r2.y == 5.0);
+    auto f3 = (SF4x (SV *)(SF4x, float)) abi::wrap_fwd(&e_sf4);
+    SF4x r3 = f3(SF4x{1, 2, 3, 4}, 0.5f);
+    CHECK(r3.a == 1.5f && r3.b == 2.5f && r3.c == 6.f && r3.d == 12.f);
+    auto f4 = (SIF (SV *)(SIF, int)) abi::wrap_fwd(&e_sif);
+    SIF r4 = f4(SIF{7, 1.25}, 3);
+    CHECK(r4.a == 10 && r4.b == 2.5);
+    auto f5 = (SFI (SV *)(SFI, SIF)) abi::wrap_fwd(&e_sfi);
+    SFI r5 = f5(SFI{1.5, 100}, SIF{4, 2.0});
+    CHECK(r5.a == 3.5 && r5.b == 104);
+    auto f6 = (SF8 (SV *)(SF8, SF8)) abi::wrap_fwd(&e_sf8);
+    SF8 r6 = f6(SF8{1.f, 2.f}, SF8{3.f, 4.f});
+    CHECK(r6.x == 4.f && r6.y == 8.f);
+    auto f7 = (SI8 (SV *)(SI8, SI4)) abi::wrap_fwd(&e_si8);
+    SI8 r7 = f7(SI8{4, 5}, SI4{6});
+    CHECK(r7.a == 10 && r7.b == 10);
+    auto f8 = (double (SV *)(double, double, double, double, double, double, double, double, SF8, SF16)) abi::wrap_fwd(&e_fpover);
+    CHECK(f8(1, 2, 3, 4, 5, 6, 7, 8, SF8{10.f, 20.f}, SF16{100, 200}) == 36 + 30 + 300);
+    auto f9 = (long long (SV *)(long long, long long, long long, long long, long long, SI16, SIF, int)) abi::wrap_fwd(&e_gpover);
+    CHECK(f9(1, 2, 3, 4, 5, SI16{100, 200}, SIF{1000, 3.0}, 7) == 15 + 300 + 1000 + 3 + 7);
+    auto f10 = (long long (SV *)(SIF, SFI, SI16, SF16, int)) abi::wrap_fwd(&e_mixarg);
+    CHECK(f10(SIF{1, 2.0}, SFI{3.0, 4}, SI16{5, 6}, SF16{7.0, 8.0}, 9) == 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9);
+}
+
 static SI8 h_i8(SI4 a, SI8 b, int c) { return SI8{a.a + b.a, b.b + c}; }
 static SI4 h_i4(SI16 a, int z) { return SI4{(int) (a.a + a.b + z)}; }
 static SBig h_big(SBig a, int n, SBig b) { return SBig{a.a + b.a + n, a.b + b.b, a.c + b.c}; }
@@ -269,8 +330,8 @@ static long long SV g_sum(int a, SBig b, SI16 c, SI8 d, int e, int f) { return a
 static void test_struct_abi() {
     static_assert(abi::all_supported_v<SI8, SI4, SI8, int>);
     static_assert(abi::all_supported_v<SBig, SBig, int, SBig>);
-    static_assert(!abi::all_supported_v<SF8, int>);
-    static_assert(!abi::all_supported_v<SI16, int>);
+    static_assert(abi::all_supported_v<SF8, int>);
+    static_assert(abi::all_supported_v<SI16, int>);
     static_assert(abi::all_supported_v<void, void *, int, double>);
     {
         abi::stub_ctx c{nullptr, (void *) &h_i8};
@@ -457,6 +518,7 @@ int main() {
     test_pthread();
     test_stubs();
     test_struct_abi();
+    test_struct_e2e();
     if (fails)
         printf("TESTFAIL total %d\n", fails);
     else

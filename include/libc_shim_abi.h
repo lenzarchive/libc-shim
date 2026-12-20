@@ -17,7 +17,7 @@
 namespace shim {
 namespace abi {
 
-struct sysv_regs { uint64_t gp[6]; uint64_t fp[8]; const uint64_t *stack; uint64_t ret_gp; uint64_t ret_fp; };
+struct sysv_regs { uint64_t gp[6]; uint64_t fp[8]; const uint64_t *stack; uint64_t ret_gp; uint64_t ret_fp; uint64_t ret_gp2; uint64_t ret_fp2; };
 struct ms_regs { uint64_t gp[4]; uint64_t fp[4]; const uint64_t *stack; uint64_t ret_gp; uint64_t ret_fp; };
 
 struct sysv_va { uint32_t gp_offset; uint32_t fp_offset; void *overflow; void *reg_save; };
@@ -38,6 +38,26 @@ template <typename T> constexpr bool supported_v =
     (std::is_floating_point_v<T> && sizeof(T) <= 8);
 
 template <typename T> inline constexpr bool int_struct_v = false;
+template <typename T> inline constexpr bool sse_struct_v = false;
+template <typename T> inline constexpr int sysv_sse_mask_v = -1;
+
+template <typename T> constexpr int agg_eightbytes() { return static_cast<int>((sizeof(T) + 7) / 8); }
+
+constexpr int sse_count(int m) {
+    int k = 0;
+    for (; m; m >>= 1)
+        k += m & 1;
+    return k;
+}
+
+template <typename T> constexpr int agg_sse_mask() {
+    if constexpr (int_struct_v<T>)
+        return 0;
+    else if constexpr (sse_struct_v<T>)
+        return (1 << agg_eightbytes<T>()) - 1;
+    else
+        return sysv_sse_mask_v<T>;
+}
 
 template <typename T, bool = std::is_class_v<T> && std::is_trivially_copyable_v<T>> struct agg_impl : std::false_type {};
 template <typename T> struct agg_impl<T, true> : std::bool_constant<(alignof(T) <= 8)> {};
@@ -46,9 +66,9 @@ template <typename T> inline constexpr bool is_agg_v = agg_impl<T>::value;
 template <typename T> inline constexpr bool ms_small_agg_v = is_agg_v<T> && (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
 template <typename T> inline constexpr bool ms_hidden_ret_v = is_agg_v<T> && !ms_small_agg_v<T>;
 template <typename T> inline constexpr bool sysv_hidden_ret_v = is_agg_v<T> && sizeof(T) > 16;
-template <typename T> inline constexpr bool sysv_int_agg_v = is_agg_v<T> && sizeof(T) <= 16 && int_struct_v<T>;
-template <typename T> inline constexpr bool agg_param_fwd_v = (is_agg_v<T> && sizeof(T) > 16) || sysv_int_agg_v<T>;
-template <typename T> inline constexpr bool agg_ret_fwd_v = sysv_hidden_ret_v<T> || (sysv_int_agg_v<T> && sizeof(T) <= 8);
+template <typename T> inline constexpr bool sysv_reg_agg_v = is_agg_v<T> && sizeof(T) <= 16 && agg_sse_mask<T>() >= 0;
+template <typename T> inline constexpr bool agg_param_fwd_v = (is_agg_v<T> && sizeof(T) > 16) || sysv_reg_agg_v<T>;
+template <typename T> inline constexpr bool agg_ret_fwd_v = sysv_hidden_ret_v<T> || sysv_reg_agg_v<T>;
 
 template <typename T> T from_raw(uint64_t raw) {
     if constexpr (std::is_pointer_v<T>) return reinterpret_cast<T>(static_cast<uintptr_t>(raw));
@@ -63,11 +83,28 @@ template <typename T> T float_from_raw(uint64_t raw) {
     return v;
 }
 
+template <typename R> void store_sysv_agg(sysv_regs *r, const R &v) {
+    constexpr int n = agg_eightbytes<R>();
+    constexpr int m = agg_sse_mask<R>();
+    static_assert(n <= 2 && m >= 0);
+    uint64_t buf[2] = {};
+    std::memcpy(buf, &v, sizeof(R));
+    uint64_t *g[2] = {&r->ret_gp, &r->ret_gp2};
+    uint64_t *f[2] = {&r->ret_fp, &r->ret_fp2};
+    int gi = 0, fi = 0;
+    for (int i = 0; i < n; i++)
+        *(((m >> i) & 1) ? f[fi++] : g[gi++]) = buf[i];
+}
+
 template <typename R, typename Regs> void store_ret(Regs *r, R v) {
     if constexpr (std::is_void_v<R>) {
     } else if constexpr (std::is_class_v<R>) {
-        r->ret_gp = 0;
-        std::memcpy(&r->ret_gp, &v, sizeof(R));
+        if constexpr (std::is_same_v<Regs, sysv_regs>) {
+            store_sysv_agg<R>(r, v);
+        } else {
+            r->ret_gp = 0;
+            std::memcpy(&r->ret_gp, &v, sizeof(R));
+        }
     } else if constexpr (std::is_floating_point_v<R>) {
         r->ret_fp = 0;
         std::memcpy(&r->ret_fp, &v, sizeof(R));
@@ -140,13 +177,19 @@ struct sysv_cursor { sysv_regs *r; int gp = 0, fp = 0, st = 0; };
 template <typename T> T sysv_agg_next(sysv_cursor &c) {
     constexpr size_t n = (sizeof(T) + 7) / 8;
     uint64_t buf[n] = {};
-    if constexpr (sizeof(T) > 16) {
-        for (size_t i = 0; i < n; i++)
-            buf[i] = c.r->stack[c.st++];
-    } else if (c.gp + static_cast<int>(n) <= 6) {
-        for (size_t i = 0; i < n; i++)
-            buf[i] = c.r->gp[c.gp++];
-    } else {
+    bool in_regs = false;
+    if constexpr (sizeof(T) <= 16) {
+        constexpr int m = agg_sse_mask<T>();
+        static_assert(m >= 0);
+        constexpr int nf = sse_count(m);
+        constexpr int ng = static_cast<int>(n) - nf;
+        if (c.gp + ng <= 6 && c.fp + nf <= 8) {
+            for (size_t i = 0; i < n; i++)
+                buf[i] = ((m >> i) & 1) ? c.r->fp[c.fp++] : c.r->gp[c.gp++];
+            in_regs = true;
+        }
+    }
+    if (!in_regs) {
         for (size_t i = 0; i < n; i++)
             buf[i] = c.r->stack[c.st++];
     }
