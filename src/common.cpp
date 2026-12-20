@@ -20,6 +20,7 @@
 #include "win32/time_win.h"
 #include "win32/fdops.h"
 #include <io.h>
+#include <windows.h>
 #endif
 #include "system_properties.h"
 #include "sched.h"
@@ -198,6 +199,38 @@ int bionic::to_host_rlimit_resource(shim::bionic::rlimit_resource r) {
         case rlimit_resource::NOFILE: return RLIMIT_NOFILE;
         default: handle_runtime_error("Unknown rlimit resource %d", (int)r);
     }
+}
+
+static void traced_abort() {
+#ifdef _WIN32
+    const uint64_t *sp = (const uint64_t *) __builtin_frame_address(0);
+    char b[300];
+    int len = snprintf(b, sizeof(b), "TESTNDK ABRT");
+    int found = 0;
+    unsigned long long best_size = 0, best_ab = 0, best_v = 0;
+    for (int i = 0; i < 160 && found < 6; i++) {
+        if (IsBadReadPtr(sp + i, 8))
+            break;
+        uint64_t v = sp[i];
+        MEMORY_BASIC_INFORMATION m;
+        if (v < 0x10000 || !VirtualQuery((void *) v, &m, sizeof(m)))
+            continue;
+        if (m.State != MEM_COMMIT || m.Type != MEM_PRIVATE || !(m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+            continue;
+        unsigned long long ab = (unsigned long long) (uintptr_t) m.AllocationBase;
+        len += snprintf(b + len, sizeof(b) - (size_t) len, " %llx:%llx:%llx", ab, (unsigned long long) v - ab, (unsigned long long) m.RegionSize);
+        if ((unsigned long long) m.RegionSize > best_size) {
+            best_size = m.RegionSize;
+            best_ab = ab;
+            best_v = v;
+        }
+        found++;
+    }
+    printf("%s\n", b);
+    printf("TESTNDK CRASH step=abort code=0x0 rip=0x%llx off=0x%llx info=0,0x0 bytes=\n", best_v, best_v - best_ab);
+    fflush(stdout);
+#endif
+    abort();
 }
 
 void bionic::on_stack_chk_fail() {
@@ -641,7 +674,7 @@ void shim::add_common_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 
 void shim::add_stdlib_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
     list.insert(list.end(), {
-        {"abort", abort},
+        {"abort", traced_abort},
         {"atexit", atexit},
         {"exit", exit},
         {"_Exit", _Exit},
