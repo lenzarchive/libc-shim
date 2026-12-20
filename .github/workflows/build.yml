@@ -201,3 +201,12 @@ jobs:
       - if: always()
         shell: bash
         run: (grep -E "TESTBT" build.log || true) | cut -c1-200 | sed -E 's/%/%25/g' | sed -n '1,10p' | while IFS= read -r l; do echo "::error::$l"; done
+      - run: |
+          mkdir dist
+          f=$(find build -name 'mcpelauncher-client*.exe' | head -1)
+          cp "$f" dist/
+          ldd "$f" | grep -i /mingw64/ | awk '{print $3}' | xargs -I{} cp {} dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcpelauncher-client-win64
+          path: dist
