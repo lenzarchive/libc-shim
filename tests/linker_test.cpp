@@ -205,7 +205,7 @@ int main() {
                     fails++;
                 } else {
                     printf("TESTNDK ndktest loaded\n");
-                    const char *names[] = {"ndk_static", "ndk_strings", "ndk_smart", "ndk_numeric", "ndk_time", "ndk_eh", "ndk_thread", "ndk_stream"};
+                    const char *names[] = {"ndk_static", "ndk_strings", "ndk_smart", "ndk_numeric", "ndk_time", "ndk_eh", "ndk_thread", "ndk_stream", "ndk_tls"};
                     for (const char *n : names) {
                         auto fn = (int (SV *)()) __loader_dlsym(nt, n, nullptr);
                         if (!fn) {

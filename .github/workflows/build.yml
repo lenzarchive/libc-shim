@@ -174,7 +174,7 @@ jobs:
         shell: bash
         run: |
           r=""
-          for n in ndk_static ndk_strings ndk_smart ndk_numeric ndk_time ndk_eh ndk_thread ndk_stream; do
+          for n in ndk_static ndk_strings ndk_smart ndk_numeric ndk_time ndk_eh ndk_thread ndk_stream ndk_tls; do
             v=$(grep -o "TESTNDK $n=-\{0,1\}[0-9]*" build.log | head -1 | sed 's/.*=//')
             r="$r $n=${v:-NA}"
           done

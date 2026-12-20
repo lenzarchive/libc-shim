@@ -163,3 +163,19 @@ X ndk_stream() {
     is >> a >> b;
     return a == 7 && b == 8 ? 0 : 2;
 }
+
+static thread_local int g_tl = 5;
+static thread_local std::string g_tl_str = "tls";
+X ndk_tls() {
+    g_tl++;
+    int a = g_tl;
+    int b = 0;
+    size_t c = 0;
+    std::thread t([&] {
+        b = g_tl;
+        g_tl_str += "x";
+        c = g_tl_str.size();
+    });
+    t.join();
+    return (a == 6 && b == 5 && c == 4 && g_tl_str.size() == 3) ? 0 : 1;
+}

@@ -155,6 +155,61 @@ static void win_cxa_finalize(void *d) {
 }
 extern "C" int __cxa_thread_atexit(void (*)(void*), void*, void*);
 static int win_cxa_thread_atexit(void (*f)(void*), void *o, void *) { return __cxa_thread_atexit(f, o, nullptr); }
+#ifdef LIBC_SHIM_LOADER_TLS
+struct LoaderTlsModule {
+    size_t module_id;
+    size_t epoch;
+    size_t size;
+    size_t alignment;
+    const void *init_ptr;
+    size_t init_size;
+};
+extern "C" bool __loader_tls_module(size_t module_id, LoaderTlsModule *out);
+struct TlsSlot {
+    size_t epoch;
+    void *p;
+};
+struct TlsTable {
+    std::vector<TlsSlot> v;
+};
+static void WINAPI tls_table_free(void *t) {
+    auto *tt = (TlsTable *) t;
+    for (auto &s : tt->v)
+        if (s.p)
+            _aligned_free(s.p);
+    delete tt;
+}
+static void *win_tls_get_addr(void *ti) {
+    static DWORD fls = FlsAlloc(tls_table_free);
+    size_t mod = ((size_t *) ti)[0], off = ((size_t *) ti)[1];
+    auto *t = (TlsTable *) FlsGetValue(fls);
+    if (!t) {
+        t = new TlsTable();
+        FlsSetValue(fls, t);
+    }
+    LoaderTlsModule m;
+    if (!__loader_tls_module(mod, &m))
+        return nullptr;
+    if (t->v.size() < mod)
+        t->v.resize(mod, TlsSlot{0, nullptr});
+    TlsSlot &s = t->v[mod - 1];
+    if (s.p && s.epoch != m.epoch) {
+        _aligned_free(s.p);
+        s.p = nullptr;
+    }
+    if (!s.p) {
+        size_t sz = m.size ? m.size : 1;
+        s.p = _aligned_malloc(sz, m.alignment < 16 ? 16 : m.alignment);
+        if (!s.p)
+            return nullptr;
+        memset(s.p, 0, sz);
+        if (m.init_size)
+            memcpy(s.p, m.init_ptr, m.init_size);
+        s.epoch = m.epoch;
+    }
+    return (char *) s.p + off;
+}
+#endif
 #else
 extern "C" void __cxa_finalize(void * d);
 #endif
@@ -663,6 +718,9 @@ void shim::add_common_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"__cxa_finalize", win_cxa_finalize},
         {"__cxa_thread_atexit", win_cxa_thread_atexit},
         {"__cxa_thread_atexit_impl", win_cxa_thread_atexit},
+#ifdef LIBC_SHIM_LOADER_TLS
+        {"__tls_get_addr", win_tls_get_addr},
+#endif
 #else
         {"__cxa_atexit", ::__cxa_atexit},
         {"__cxa_finalize", ::__cxa_finalize},
