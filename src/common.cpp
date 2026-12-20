@@ -667,6 +667,7 @@ void shim::add_common_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 #ifdef _WIN32
         {"__cxa_finalize", win_cxa_finalize},
         {"__cxa_thread_atexit", win_cxa_thread_atexit},
+        {"__cxa_thread_atexit_impl", win_cxa_thread_atexit},
 #else
         {"__cxa_finalize", ::__cxa_finalize},
 #endif
