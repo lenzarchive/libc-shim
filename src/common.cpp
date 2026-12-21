@@ -398,7 +398,8 @@ void *shim::mremap(void *old_addr, size_t old_length, size_t new_length, int fla
 }
 
 #ifdef _WIN32
-static void *win32_mremap(void *, size_t, size_t, int) {
+static void *win32_mremap(void *, size_t old_length, size_t new_length, int) {
+    Log::warn("Shim/Diag", "mremap %zu %zu", old_length, new_length);
     errno = ENOMEM;
     return MAP_FAILED;
 }
@@ -1076,9 +1077,15 @@ void shim::add_unistd_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"ftruncate", WithErrnoUpdate(ftruncate)},
         {"pread", WithErrnoUpdate(pread)},
         {"pwrite", WithErrnoUpdate(pwrite)},
-        {"__system_property_foreach", (void*)stub},
+        {"__system_property_foreach", (void*)+[]() -> int {
+            Log::warn("Shim/Diag", "__system_property_foreach");
+            return 0;
+        }},
         {"fputwc", (void*)stub},
-        {"__system_property_read", (void*)stub},
+        {"__system_property_read", (void*)+[]() -> int {
+            Log::warn("Shim/Diag", "__system_property_read");
+            return 0;
+        }},
         {"abs", (void*)llabs},
         {"utimes", (void*)stub},
         {"__strrchr_chk", (void*)stub},

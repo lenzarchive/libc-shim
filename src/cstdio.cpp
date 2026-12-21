@@ -9,6 +9,7 @@
 #include "wchar.h"
 #include <libgen.h>
 #include "variadic.h"
+#include <log.h>
 
 using namespace shim;
 
@@ -297,7 +298,8 @@ void shim::add_cstdio_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"__register_atfork", (void*)+[]() {
 
         }},
-        { "getauxval", (void*)+[](unsigned long) -> unsigned long {
+        { "getauxval", (void*)+[](unsigned long type) -> unsigned long {
+            Log::warn("Shim/Diag", "getauxval %lu", type);
             return 0;
         }},
         { "tcgetattr", (void*)+[](int, void*) -> int {
