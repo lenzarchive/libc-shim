@@ -397,6 +397,13 @@ void *shim::mremap(void *old_addr, size_t old_length, size_t new_length, int fla
     return MAP_FAILED;
 }
 
+#ifdef _WIN32
+static void *win32_mremap(void *, size_t, size_t, int) {
+    errno = ENOMEM;
+    return MAP_FAILED;
+}
+#endif
+
 int shim::getrusage(int who, void *usage) {
     Log::warn("Shim/Common", "getrusage is unsupported");
     return -1;
@@ -1385,7 +1392,9 @@ void shim::add_mman_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"msync", WithErrnoUpdate(::msync)},
         {"mlock", WithErrnoUpdate(::mlock)},
         {"munlock", WithErrnoUpdate(::munlock)},
-#if LIBC_SHIM_DEFINE_VARIADIC
+#ifdef _WIN32
+        {"mremap", WithErrnoUpdate(win32_mremap)},
+#elif LIBC_SHIM_DEFINE_VARIADIC
         {"mremap", mremap},
 #endif
     });
