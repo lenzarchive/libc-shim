@@ -672,7 +672,9 @@ int64_t shim::fakesyscall(int64_t sysno, ...) {
         va_end(l);
         return res;
     }
-    return ENOSYS;
+    Log::warn("Shim/Common", "unsupported syscall %lld", (long long)sysno);
+    bionic::set_errno(38);
+    return -1;
 }
 
 int shim::unlinkat(int dirfd, const char *pathname, int flags) {

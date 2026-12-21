@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <io.h>
 #include <string.h>
+#include <errno.h>
 #include <stdint.h>
 #include <sys/types.h>
 #undef PAGE_SIZE
@@ -84,8 +85,17 @@ static inline int munmap(void* a, size_t l) {
 
 static inline int mprotect(void* a, size_t l, int prot) {
     DWORD old, wp = win_prot(prot);
-    if (VirtualProtect(a, l, wp, &old)) return 0;
-    return VirtualAlloc(a, l, MEM_COMMIT, wp) ? 0 : -1;
+    char* p = (char*)a;
+    char* end = p + l;
+    while (p < end) {
+        MEMORY_BASIC_INFORMATION m;
+        if (!VirtualQuery(p, &m, sizeof m)) { errno = ENOMEM; return -1; }
+        size_t n = (char*)m.BaseAddress + m.RegionSize - p;
+        if (n > (size_t)(end - p)) n = end - p;
+        if (m.State == MEM_COMMIT ? !VirtualProtect(p, n, wp, &old) : !VirtualAlloc(p, n, MEM_COMMIT, wp)) { errno = ENOMEM; return -1; }
+        p += n;
+    }
+    return 0;
 }
 #endif
 static inline int madvise(void* a, size_t l, int adv) { return 0; }
