@@ -6,6 +6,10 @@
 #define MD1(n) {#n, static_cast<double (*)(double)>(::n)}
 #define MD2(n) {#n, static_cast<double (*)(double, double)>(::n)}
 
+#ifdef _WIN32
+#include "win32/guest_longdouble.h"
+#endif
+
 std::vector<shim::shimmed_symbol> shim::get_libm_shimmed_symbols() {
     std::vector<shim::shimmed_symbol> ret;
     ret.insert(ret.end(), {
@@ -132,5 +136,10 @@ std::vector<shim::shimmed_symbol> shim::get_libm_shimmed_symbols() {
         {"drem", +[](double x, double y) -> double { return remainder(x, y); }},
         {"dremf", +[](float x, float y) -> float { return remainderf(x, y); }},
     });
+#ifdef _WIN32
+    ret.emplace_back("frexpl", (void *) guest_frexpl);
+    ret.emplace_back("ldexpl", (void *) guest_ldexpl);
+    ret.emplace_back("lldiv", (void *) guest_lldiv);
+#endif
     return ret;
 }
