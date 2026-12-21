@@ -416,10 +416,31 @@ int shim::getaddrinfo(const char *node, const char *service, const bionic::addri
     ::addrinfo *hres;
     int ret = ::getaddrinfo(node, service, hhints, &hres);
     bionic::free_host_list(hhints);
+#ifdef _WIN32
+    if (ret != 0) {
+        switch (ret) {
+            case EAI_AGAIN: return 2;
+            case EAI_BADFLAGS: return 3;
+            case EAI_FAIL: return 4;
+            case EAI_FAMILY: return 5;
+            case EAI_MEMORY: return 6;
+            case WSANO_DATA: return 7;
+            case EAI_NONAME: return 8;
+            case EAI_SERVICE: return 9;
+            case EAI_SOCKTYPE: return 10;
+            default: return 4;
+        }
+    }
+#else
     if (ret != 0)
         return ret;
+#endif
     *res = bionic::from_host_alloc(hres);
     freeaddrinfo(hres);
+#ifdef _WIN32
+    if (*res == nullptr)
+        return 8;
+#endif
     return 0;
 }
 
