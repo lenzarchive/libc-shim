@@ -44,7 +44,7 @@ endif()
 
 if(WIN32)
     target_include_directories(libc-shim BEFORE PRIVATE src/win32)
-    target_sources(libc-shim PRIVATE src/win32/dirent_win.cpp src/win32/va.cpp src/win32/wchar32.cpp src/win32/time_win.cpp src/win32/fdops.cpp src/win32/ifaddrs_win.cpp src/abi.cpp)
+    target_sources(libc-shim PRIVATE src/win32/dirent_win.cpp src/win32/va.cpp src/win32/wchar32.cpp src/win32/time_win.cpp src/win32/fdops.cpp src/win32/ifaddrs_win.cpp src/win32/linux_syscall.cpp src/abi.cpp)
     target_compile_options(libc-shim PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/src/win32/compat.h)
     target_link_libraries(libc-shim PRIVATE ws2_32 iphlpapi)
     add_executable(libc-shim-test tests/win_test.cpp)

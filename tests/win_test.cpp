@@ -501,6 +501,120 @@ static void test_stubs() {
     if (pr) CHECK(pr(0, 0, 0) == 0);
 }
 
+struct raw_stat {
+    uint64_t st_dev;
+    uint64_t st_ino;
+    uint64_t st_nlink;
+    uint32_t st_mode;
+    uint32_t st_uid;
+    uint32_t st_gid;
+    uint32_t __pad0;
+    uint64_t st_rdev;
+    int64_t st_size;
+    int64_t st_blksize;
+    int64_t st_blocks;
+    int64_t atime_s, atime_ns;
+    int64_t mtime_s, mtime_ns;
+    int64_t ctime_s, ctime_ns;
+    int64_t __pad3[3];
+};
+
+struct raw_dirent {
+    uint64_t d_ino;
+    int64_t d_off;
+    uint16_t d_reclen;
+    uint8_t d_type;
+} __attribute__((packed));
+
+static void test_raw_syscall() {
+    using raw_fn = int64_t (SV *)(int64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+    auto raw = sym<raw_fn>("mcpelauncher_raw_syscall");
+    if (!raw) return;
+    CHECK(raw(39, 0, 0, 0, 0, 0, 0) > 0);
+    int64_t ts[2] = {};
+    CHECK(raw(228, 1, (uintptr_t) ts, 0, 0, 0, 0) == 0);
+    CHECK(ts[0] > 0 && ts[1] >= 0 && ts[1] < 1000000000LL);
+    CHECK(raw(9999, 0, 0, 0, 0, 0, 0) == -38);
+    CHECK(raw(257, (uint64_t) (int64_t) -100, (uintptr_t) "shim_raw_missing.tmp", 0, 0, 0, 0) == -2);
+
+    const char *fpath = "shim_raw_file.tmp";
+    remove(fpath);
+    int fd = (int) raw(257, (uint64_t) (int64_t) -100, (uintptr_t) fpath,
+                       (uint64_t) (0100 | 01000 | 2), 0600, 0, 0);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        CHECK(_write(fd, "hello", 5) == 5);
+        CHECK(raw(8, (uint64_t) fd, 0, SEEK_SET, 0, 0, 0) == 0);
+        char buf[8] = {};
+        CHECK(raw(0, (uint64_t) fd, (uintptr_t) buf, 5, 0, 0, 0) == 5);
+        CHECK(memcmp(buf, "hello", 5) == 0);
+        raw_stat st = {};
+        CHECK(raw(5, (uint64_t) fd, (uintptr_t) &st, 0, 0, 0, 0) == 0);
+        CHECK((st.st_mode & 0170000) == 0100000 && st.st_size == 5);
+        uint64_t fsb[16] = {};
+        CHECK(raw(138, (uint64_t) fd, (uintptr_t) fsb, 0, 0, 0, 0) == 0);
+        CHECK(fsb[1] > 0);
+        CHECK(raw(3, (uint64_t) fd, 0, 0, 0, 0, 0) == 0);
+    }
+    remove(fpath);
+    CHECK(raw(0, (uint64_t) -1, (uintptr_t) ts, 1, 0, 0, 0) == -9);
+
+    const char *dir = "shim_raw_dir";
+    DeleteFileA("shim_raw_dir\\a.txt");
+    DeleteFileA("shim_raw_dir\\b.txt");
+    RemoveDirectoryA(dir);
+    CHECK(CreateDirectoryA(dir, nullptr) != 0);
+    int af = _open("shim_raw_dir\\a.txt", _O_CREAT | _O_WRONLY | _O_TRUNC | _O_BINARY, 0600);
+    int bf = _open("shim_raw_dir\\b.txt", _O_CREAT | _O_WRONLY | _O_TRUNC | _O_BINARY, 0600);
+    CHECK(af >= 0 && bf >= 0);
+    if (af >= 0) _close(af);
+    if (bf >= 0) _close(bf);
+
+    int dfd = (int) raw(257, (uint64_t) (int64_t) -100, (uintptr_t) dir, 0x10000, 0, 0, 0);
+    CHECK(dfd >= 0);
+    int dfd2 = (int) raw(257, (uint64_t) (int64_t) -100, (uintptr_t) dir, 0x90000, 0, 0, 0);
+    CHECK(dfd2 >= 0);
+    if (dfd2 >= 0) CHECK(raw(3, (uint64_t) dfd2, 0, 0, 0, 0, 0) == 0);
+    if (dfd >= 0) {
+        raw_stat st = {};
+        CHECK(raw(5, (uint64_t) dfd, (uintptr_t) &st, 0, 0, 0, 0) == 0);
+        CHECK((st.st_mode & 0170000) == 0040000);
+        uint64_t fsb[16] = {};
+        CHECK(raw(138, (uint64_t) dfd, (uintptr_t) fsb, 0, 0, 0, 0) == 0);
+        CHECK(fsb[1] > 0);
+        char b = 0;
+        CHECK(raw(0, (uint64_t) dfd, (uintptr_t) &b, 1, 0, 0, 0) == -21);
+        alignas(8) unsigned char dbuf[4200] = {};
+        int64_t n = raw(217, (uint64_t) dfd, (uintptr_t) dbuf, sizeof(dbuf), 0, 0, 0);
+        CHECK(n > 0);
+        bool dot = false, dotdot = false, a = false, bfnd = false;
+        int64_t off = 0;
+        while (n > 0 && off < n) {
+            auto *de = (raw_dirent *) (dbuf + off);
+            CHECK(de->d_reclen >= 24 && de->d_reclen % 8 == 0);
+            CHECK(off + de->d_reclen <= n);
+            CHECK(de->d_off > off);
+            const char *nm = (const char *) de + sizeof(raw_dirent);
+            CHECK(memchr(nm, 0, de->d_reclen - sizeof(raw_dirent)) != nullptr);
+            if (strcmp(nm, ".") == 0) { dot = true; CHECK(de->d_type == 4); }
+            else if (strcmp(nm, "..") == 0) { dotdot = true; CHECK(de->d_type == 4); }
+            else if (strcmp(nm, "a.txt") == 0) { a = true; CHECK(de->d_type == 8); }
+            else if (strcmp(nm, "b.txt") == 0) { bfnd = true; CHECK(de->d_type == 8); }
+            off += de->d_reclen;
+        }
+        CHECK(off == n && dot && dotdot && a && bfnd);
+        CHECK(raw(217, (uint64_t) dfd, (uintptr_t) dbuf, sizeof(dbuf), 0, 0, 0) == 0);
+        CHECK(raw(8, (uint64_t) dfd, 0, SEEK_SET, 0, 0, 0) == 0);
+        CHECK(raw(8, (uint64_t) dfd, 0, SEEK_CUR, 0, 0, 0) == 0);
+        n = raw(217, (uint64_t) dfd, (uintptr_t) dbuf, sizeof(dbuf), 0, 0, 0);
+        CHECK(n > 0);
+        CHECK(raw(3, (uint64_t) dfd, 0, 0, 0, 0, 0) == 0);
+    }
+    DeleteFileA("shim_raw_dir\\a.txt");
+    DeleteFileA("shim_raw_dir\\b.txt");
+    RemoveDirectoryA(dir);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     for (auto &s : shim::get_shimmed_symbols())
@@ -517,6 +631,7 @@ int main() {
     test_misc();
     test_pthread();
     test_stubs();
+    test_raw_syscall();
     test_struct_abi();
     test_struct_e2e();
     if (fails)

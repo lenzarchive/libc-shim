@@ -673,6 +673,71 @@ int64_t shim::fakesyscall(int64_t sysno, ...) {
         va_end(l);
         return res;
     }
+#if defined(_WIN32) && defined(__x86_64__)
+    {
+        va_list l;
+        va_start(l, sysno);
+        uint64_t a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0;
+        bool ok = true;
+        switch (sysno) {
+            case 39:
+                break;
+            case 3:
+            case 11:
+                a1 = va_arg(l, uint64_t);
+                break;
+            case 4:
+            case 5:
+            case 6:
+            case 21:
+            case 96:
+            case 138:
+            case 228:
+                a1 = va_arg(l, uint64_t);
+                a2 = va_arg(l, uint64_t);
+                break;
+            case 0:
+            case 1:
+            case 2:
+            case 8:
+            case 10:
+            case 72:
+            case 217:
+                a1 = va_arg(l, uint64_t);
+                a2 = va_arg(l, uint64_t);
+                a3 = va_arg(l, uint64_t);
+                break;
+            case 257:
+            case 262:
+            case 269:
+                a1 = va_arg(l, uint64_t);
+                a2 = va_arg(l, uint64_t);
+                a3 = va_arg(l, uint64_t);
+                a4 = va_arg(l, uint64_t);
+                break;
+            case 9:
+                a1 = va_arg(l, uint64_t);
+                a2 = va_arg(l, uint64_t);
+                a3 = va_arg(l, uint64_t);
+                a4 = va_arg(l, uint64_t);
+                a5 = va_arg(l, uint64_t);
+                a6 = va_arg(l, uint64_t);
+                break;
+            default:
+                ok = false;
+                break;
+        }
+        va_end(l);
+        if (ok) {
+            int64_t r = mcpelauncher_raw_syscall(sysno, a1, a2, a3, a4, a5, a6);
+            if (r < 0 && r > -4096) {
+                bionic::set_errno((int) -r);
+                return -1;
+            }
+            return r;
+        }
+    }
+#endif
     Log::warn("Shim/Common", "unsupported syscall %lld", (long long)sysno);
     bionic::set_errno(38);
     return -1;
@@ -1062,6 +1127,10 @@ void shim::add_unistd_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
         {"getdtablesize", ::getdtablesize},
 #if LIBC_SHIM_DEFINE_VARIADIC || defined(_WIN32)
         {"syscall", fakesyscall},
+#endif
+#ifdef _WIN32
+        {"mcpelauncher_raw_syscall", mcpelauncher_raw_syscall},
+        {"mcpelauncher_on_library_loaded", (void*) &mcpelauncher_on_library_loaded},
 #endif
         {"getrandom", getrandom},
         {"gettid", gettid},

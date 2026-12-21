@@ -18,9 +18,10 @@ namespace shim {
             TRUNC = 01000,
             APPEND = 02000,
             NONBLOCK = 04000,
+            DIRECTORY = 0x10000,
             CLOEXEC = 02000000,
 
-            KNOWN_FLAGS = RDONLY|WRONLY|RDWR|CREAT|EXCL|NOCTTY|TRUNC|APPEND|NONBLOCK|CLOEXEC
+            KNOWN_FLAGS = RDONLY|WRONLY|RDWR|CREAT|EXCL|NOCTTY|TRUNC|APPEND|NONBLOCK|DIRECTORY|CLOEXEC
         };
 
         int to_host_file_status_flags(bionic::file_status_flags flags);

@@ -156,6 +156,14 @@ namespace shim {
 
     int64_t fakesyscall(int64_t sysno, ...);
 
+#ifdef _WIN32
+    int64_t mcpelauncher_raw_syscall(int64_t sysno, uint64_t a1, uint64_t a2, uint64_t a3,
+                                     uint64_t a4, uint64_t a5, uint64_t a6);
+
+    int mcpelauncher_on_library_loaded(const char *soname, const char *realpath,
+                                       uintptr_t base, uintptr_t load_bias, size_t size);
+#endif
+
     ssize_t getrandom(void *buf, size_t len, unsigned int flags);
 
     int unlinkat(int dirfd, const char *pathname, int flags);

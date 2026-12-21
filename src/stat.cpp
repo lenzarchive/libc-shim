@@ -3,6 +3,9 @@
 #include "iorewrite.h"
 #include "argrewrite.h"
 #include "errno.h"
+#ifdef _WIN32
+#include "win32/fdops.h"
+#endif
 
 using namespace shim;
 
@@ -43,6 +46,10 @@ int shim::stat(const char *path, bionic::stat *s) {
 }
 
 int shim::fstat(int fd, shim::bionic::stat *s) {
+#ifdef _WIN32
+    if (winfd::is_dir_fd(fd))
+        return winfd::fstat_dir(fd, s);
+#endif
     struct ::stat64 tmp = {};
     int ret = ::fstat64(fd, &tmp);
     bionic::from_host(tmp, *s);

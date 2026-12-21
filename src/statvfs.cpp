@@ -7,6 +7,8 @@ using namespace shim;
 #include <windows.h>
 #include <io.h>
 #include <cerrno>
+#include <string>
+#include "win32/fdops.h"
 namespace {
 struct space {
     uint64_t bs, blocks, bfree, bavail;
@@ -57,6 +59,24 @@ int shim::statvfs(const char *path, struct vfs *buf) {
 }
 
 int shim::fstatfs(int fd, struct fsstat *buf) {
+    if (winfd::is_dir_fd(fd)) {
+        std::wstring path;
+        if (!winfd::dir_path(fd, path))
+            return -1;
+        space s;
+        if (int e = volume_space(path.c_str(), s)) {
+            errno = e;
+            return -1;
+        }
+        *buf = {};
+        buf->f_bsize = s.bs;
+        buf->f_frsize = s.bs;
+        buf->f_blocks = s.blocks;
+        buf->f_bfree = s.bfree;
+        buf->f_bavail = s.bavail;
+        buf->f_namelen = 255;
+        return 0;
+    }
     HANDLE h = (HANDLE) _get_osfhandle(fd);
     if (h == INVALID_HANDLE_VALUE) {
         errno = EBADF;

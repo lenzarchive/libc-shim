@@ -168,6 +168,11 @@ int shim::open(const char *pathname, bionic::file_status_flags flags, ...) {
 #ifdef _WIN32
     if (is_random_device(pathname))
         return winfd::open_random();
+    if (((uint32_t) flags & (uint32_t) bionic::file_status_flags::DIRECTORY) != 0) {
+        int ret = winfd::open_dir(iorewrite0(pathname).data());
+        bionic::update_errno();
+        return ret;
+    }
 #endif
     int ret = ::open(iorewrite0(pathname).data(), hflags, mode);
     bionic::update_errno();
@@ -194,6 +199,11 @@ int shim::openat(int dirfd, const char *pathname, bionic::file_status_flags flag
 #ifdef _WIN32
     if (is_random_device(pathname))
         return winfd::open_random();
+    if (((uint32_t) flags & (uint32_t) bionic::file_status_flags::DIRECTORY) != 0) {
+        int ret = winfd::open_dir(iorewrite0(pathname).data());
+        bionic::update_errno();
+        return ret;
+    }
 #endif
     int ret = ::open(iorewrite0(pathname).data(), hflags, mode);
     bionic::update_errno();
