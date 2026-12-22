@@ -65,8 +65,6 @@ constexpr uint32_t PT_LOAD = 1, PT_DYNAMIC = 2;
 constexpr int64_t DT_NULL = 0, DT_PLTRELSZ = 2, DT_PLTGOT = 3, DT_STRTAB = 5, DT_SYMTAB = 6,
                   DT_STRSZ = 10, DT_SYMENT = 11, DT_JMPREL = 23;
 
-constexpr uintptr_t kRawLow = 0x444000;
-constexpr uintptr_t kRawHigh = 0x446000;
 
 struct PfpRowName {
     uint16_t index;
@@ -90,10 +88,18 @@ playfab_raw_slot_stub(long long a0, long long a1, long long a2,
     return 0;
 }
 
-bool soname_is_playfab(const char *soname) {
+bool soname_base_is(const char *soname, const char *want) {
     const char *s = soname ? strrchr(soname, '/') : nullptr;
     const char *base = s ? s + 1 : soname;
-    return base && strcmp(base, "libPlayFabMultiplayer.so") == 0;
+    return base && strcmp(base, want) == 0;
+}
+
+bool soname_is_playfab(const char *soname) {
+    return soname_base_is(soname, "libPlayFabMultiplayer.so");
+}
+
+bool soname_is_maesdk(const char *soname) {
+    return soname_base_is(soname, "libmaesdk.so");
 }
 
 struct DynView {
@@ -174,8 +180,8 @@ playfab_symbol_resolver get_playfab_symbol_resolver() {
 }
 
 void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t load_bias, size_t size) {
-    (void) soname;
     DynView v;
+    const bool use_playfab_names = soname_is_playfab(soname);
     if (!parse_dynamic(base, load_bias, size, v)) {
         Log::warn("Shim/PairIP", "relocation repair: failed to parse dynamic section");
         return;
@@ -184,7 +190,7 @@ void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t lo
     // rows covered by surviving relocations (slot vaddr -> covered)
     size_t kept_count = v.pltrelsz / sizeof(Elf64_Rela);
     auto *relas = reinterpret_cast<const Elf64_Rela *>(v.jmprel);
-    constexpr size_t kMaxRows = 4096;
+    constexpr size_t kMaxRows = 8192;
     bool covered[kMaxRows] = {};
     int kept = 0;
     for (size_t i = 0; i < kept_count && i < kMaxRows; i++) {
@@ -204,7 +210,7 @@ void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t lo
     uintptr_t end = base + size;
     for (size_t idx = 3; idx < kMaxRows && reinterpret_cast<uintptr_t>(got + idx + 1) <= v.got_end; idx++) {
         uint64_t cur = got[idx];
-        bool is_raw = cur >= kRawLow && cur < kRawHigh;
+        bool is_raw = cur != 0 && cur < size;
         if (covered[idx]) {
             // A relocation exists; if it failed to resolve the slot may still
             // be raw, but that is a linker-visible issue - leave it.
@@ -228,10 +234,12 @@ void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t lo
         }
 
         const char *name = nullptr;
-        for (const PfpRowName &rn : kPlayFabRowNames) {
-            if (rn.index == push) {
-                name = rn.name;
-                break;
+        if (use_playfab_names) {
+            for (const PfpRowName &rn : kPlayFabRowNames) {
+                if (rn.index == push) {
+                    name = rn.name;
+                    break;
+                }
             }
         }
 
@@ -254,13 +262,14 @@ void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t lo
 
     if (repaired || neutralized || missing)
         Log::info("Shim/PairIP",
-                  "playfab relocation repair: repaired=%d neutralized=%d already=%d failed=%d",
+                  "%s relocation repair: repaired=%d neutralized=%d already=%d failed=%d",
+                  soname ? soname : "?",
                   repaired, neutralized, already, missing);
 }
 
 int mcpelauncher_on_library_loaded(const char *soname, const char *realpath,
                                    uintptr_t base, uintptr_t load_bias, size_t size) {
-    if (soname_is_playfab(soname)) {
+    if (soname_is_playfab(soname) || soname_is_maesdk(soname)) {
         repair_playfab_relocations(soname, base, load_bias, size);
     }
     // existing pairipcore syscall-wrapper patch handling
