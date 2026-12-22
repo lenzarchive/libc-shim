@@ -81,10 +81,10 @@ playfab_raw_slot_stub(long long a0, long long a1, long long a2,
                       long long a3, long long a4, long long a5) {
     (void) a0; (void) a1; (void) a2; (void) a3; (void) a4; (void) a5;
     static int calls = 0;
-    if (calls++ < 10 || (calls % 100) == 0)
-        Log::warn("Shim/PairIP", "unresolved slot called #%d (a0=%llx a1=%llx a2=%llx)",
-                  calls, (unsigned long long) a0, (unsigned long long) a1,
-                  (unsigned long long) a2);
+    if (calls++ < 50 || (calls % 100) == 0)
+        Log::warn("Shim/PairIP", "unresolved slot called #%d from %llx (a0=%llx a1=%llx a2=%llx)",
+                  calls, (unsigned long long) (uintptr_t) __builtin_return_address(0),
+                  (unsigned long long) a0, (unsigned long long) a1, (unsigned long long) a2);
     return 0;
 }
 
@@ -186,6 +186,10 @@ void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t lo
         Log::warn("Shim/PairIP", "relocation repair: failed to parse dynamic section");
         return;
     }
+    Log::info("Shim/PairIP", "%s image base=%llx load_bias=%llx size=%llx got=%llx got_end=%llx pltrelsz=%llu",
+              soname ? soname : "?", (unsigned long long) base, (unsigned long long) load_bias,
+              (unsigned long long) size, (unsigned long long) v.pltgot,
+              (unsigned long long) v.got_end, (unsigned long long) v.pltrelsz);
 
     // rows covered by surviving relocations (slot vaddr -> covered)
     size_t kept_count = v.pltrelsz / sizeof(Elf64_Rela);
