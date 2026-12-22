@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #include <string>
 #include <cstring>
+#include <cstdlib>
 #include <cstdint>
 #include <log.h>
 
@@ -28,10 +29,19 @@ int64_t raw_error() {
     return -(int64_t) e;
 }
 
+int64_t traced_raw_syscall(int64_t nr, uint64_t a1, uint64_t a2, uint64_t a3,
+                           uint64_t a4, uint64_t a5, uint64_t a6) {
+    int64_t r = shim::mcpelauncher_raw_syscall(nr, a1, a2, a3, a4, a5, a6);
+    if (getenv("MCPELAUNCHER_TRACE_COMPAT"))
+        Log::info("Trace/Syscall", "nr=%lld a1=0x%llx a2=0x%llx result=%lld", (long long) nr,
+                  (unsigned long long) a1, (unsigned long long) a2, (long long) r);
+    return r;
+}
+
 void *raw_syscall_stub() {
     static void *stub = nullptr;
     if (!stub)
-        stub = shim::abi::wrap_fwd(shim::mcpelauncher_raw_syscall);
+        stub = shim::abi::wrap_fwd(traced_raw_syscall);
     return stub;
 }
 
