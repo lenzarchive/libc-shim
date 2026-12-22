@@ -61,7 +61,7 @@ struct Elf64_Rela {
 
 constexpr char ELFMAG[] = "\177ELF";
 constexpr size_t SELFMAG = 4;
-constexpr uint32_t PT_DYNAMIC = 2;
+constexpr uint32_t PT_LOAD = 1, PT_DYNAMIC = 2;
 constexpr int64_t DT_NULL = 0, DT_PLTRELSZ = 2, DT_PLTGOT = 3, DT_STRTAB = 5, DT_SYMTAB = 6,
                   DT_STRSZ = 10, DT_SYMENT = 11, DT_JMPREL = 23;
 
@@ -104,6 +104,7 @@ struct DynView {
     const char *strtab = nullptr;    // mapped address of DT_STRTAB
     size_t syment = 24;
     size_t strsz = 0;
+    uintptr_t got_end = 0;
 };
 
 bool parse_dynamic(uintptr_t base, uintptr_t load_bias, size_t size, DynView &v) {
@@ -131,7 +132,11 @@ bool parse_dynamic(uintptr_t base, uintptr_t load_bias, size_t size, DynView &v)
         }
         break;
     }
-    return v.pltgot != 0 && v.jmprel != nullptr && v.symtab != nullptr && v.strtab != nullptr;
+    for (unsigned i = 0; i < ehdr->e_phnum; i++) {
+        if (phdr[i].p_type == PT_LOAD && v.pltgot >= phdr[i].p_vaddr && v.pltgot < phdr[i].p_vaddr + phdr[i].p_memsz)
+            v.got_end = load_bias + phdr[i].p_vaddr + phdr[i].p_memsz;
+    }
+    return v.got_end != 0 && v.pltgot != 0 && v.jmprel != nullptr && v.symtab != nullptr && v.strtab != nullptr;
 }
 
 void *resolve_via_libc(const char *name) {
@@ -197,7 +202,7 @@ void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t lo
 
     int repaired = 0, neutralized = 0, already = 0, missing = 0;
     uintptr_t end = base + size;
-    for (size_t idx = 3; idx < kMaxRows && reinterpret_cast<uintptr_t>(got + idx + 1) <= end; idx++) {
+    for (size_t idx = 3; idx < kMaxRows && reinterpret_cast<uintptr_t>(got + idx + 1) <= v.got_end; idx++) {
         uint64_t cur = got[idx];
         bool is_raw = cur >= kRawLow && cur < kRawHigh;
         if (covered[idx]) {
