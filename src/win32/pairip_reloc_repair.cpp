@@ -1,0 +1,236 @@
+#include <libc_shim.h>
+#include "../common.h"
+#include <link.h>
+#include <windows.h>
+#include <string>
+#include <cstring>
+#include <cstdint>
+#include <log.h>
+
+// ---------------------------------------------------------------------------
+// PairIP relocation repair for libraries whose .rela.plt entries were stripped
+// (seen on libPlayFabMultiplayer.so in MCPE 1.26.45.1 x86_64).
+//
+// The obfuscator removed relocations + dynsym entries for a subset of libc
+// imports. The PLT stubs and GOT slots remain; with BIND_NOW nothing fills
+// such slots at load time, so each still holds the raw link-time value
+// (the PLT push-fragment address) and the first call through it jumps without
+// the load bias -> SIGSEGV.
+//
+// Repair runs from the linker's relocated-notification callback (registered
+// by mcpelauncher-core), i.e. after relocation and BEFORE constructors:
+//   1. Parse PT_DYNAMIC -> DT_PLTGOT / DT_JMPREL / DT_PLTRELSZ / DT_SYMTAB /
+//      DT_STRTAB / DT_SYMENT / DT_STRTSZ.
+//   2. Collect rows covered by surviving .rela.plt entries (by slot vaddr).
+//   3. For every row slot that still holds a raw link-time PLT address
+//      (0x444000..0x446000 window of this build): resolve the import by
+//      looking the name up in libc.so (via the host-registered resolver) when
+//      the name is known, or neutralize the slot with a logging stub when the
+//      name was not recoverable.
+// Row -> name data was recovered from the orphaned dynstr strings and the
+// stubs' `push $index` lazy-binding fragments of the affected build.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr uintptr_t kRawLow = 0x444000;
+constexpr uintptr_t kRawHigh = 0x446000;
+
+struct PfpRowName {
+    uint16_t index;
+    const char *name;
+};
+
+constexpr PfpRowName kPlayFabRowNames[] = {
+#include "playfab_reloc_rows.inc"
+};
+
+// logging / neutralizing stub, guest ABI (SysV) - host-native on this build
+extern "C" __attribute__((sysv_abi)) long long
+playfab_raw_slot_stub(long long a0, long long a1, long long a2,
+                      long long a3, long long a4, long long a5) {
+    (void) a0; (void) a1; (void) a2; (void) a3; (void) a4; (void) a5;
+    static int calls = 0;
+    if (calls++ < 10 || (calls % 100) == 0)
+        Log::warn("Shim/PairIP", "unresolved slot called #%d (a0=%llx a1=%llx a2=%llx)",
+                  calls, (unsigned long long) a0, (unsigned long long) a1,
+                  (unsigned long long) a2);
+    return 0;
+}
+
+bool soname_is_playfab(const char *soname) {
+    const char *s = soname ? strrchr(soname, '/') : nullptr;
+    const char *base = s ? s + 1 : soname;
+    return base && strcmp(base, "libPlayFabMultiplayer.so") == 0;
+}
+
+struct DynView {
+    uintptr_t pltgot = 0;      // link-time vaddr
+    const uint8_t *jmprel = nullptr; // mapped address of DT_JMPREL
+    size_t pltrelsz = 0;
+    const uint8_t *symtab = nullptr; // mapped address of DT_SYMTAB
+    const char *strtab = nullptr;    // mapped address of DT_STRTAB
+    size_t syment = 24;
+    size_t strsz = 0;
+};
+
+bool parse_dynamic(uintptr_t base, size_t size, DynView &v) {
+    auto *img = reinterpret_cast<const uint8_t *>(base);
+    if (!img || size < sizeof(Elf64_Ehdr)) return false;
+    auto *ehdr = reinterpret_cast<const Elf64_Ehdr *>(img);
+    if (memcmp(ehdr->e_ident, ELFMAG, SELFMAG) != 0) return false;
+    auto *phdr = reinterpret_cast<const Elf64_Phdr *>(img + ehdr->e_phoff);
+    for (unsigned i = 0; i < ehdr->e_phnum; i++) {
+        if (phdr[i].p_type != PT_DYNAMIC) continue;
+        auto *dyn = reinterpret_cast<const Elf64_Dyn *>(img + phdr[i].p_offset);
+        size_t n = phdr[i].p_filesz / sizeof(Elf64_Dyn);
+        for (size_t j = 0; j < n; j++) {
+            if (dyn[j].d_tag == DT_NULL) break;
+            switch (dyn[j].d_tag) {
+                case DT_PLTGOT: v.pltgot = dyn[j].d_un.d_ptr; break;
+                case DT_JMPREL: v.jmprel = img + (size_t) dyn[j].d_un.d_ptr; break;
+                case DT_PLTRELSZ: v.pltrelsz = (size_t) dyn[j].d_un.d_val; break;
+                case DT_SYMTAB: v.symtab = img + (size_t) dyn[j].d_un.d_ptr; break;
+                case DT_SYMENT: v.syment = (size_t) dyn[j].d_un.d_val; break;
+                case DT_STRTAB: v.strtab = reinterpret_cast<const char *>(img + (size_t) dyn[j].d_un.d_ptr); break;
+                case DT_STRSZ: v.strsz = (size_t) dyn[j].d_un.d_val; break;
+                default: break;
+            }
+        }
+        break;
+    }
+    return v.pltgot != 0 && v.jmprel != nullptr && v.symtab != nullptr && v.strtab != nullptr;
+}
+
+void *resolve_via_libc(const char *name) {
+    auto fn = shim::get_playfab_symbol_resolver();
+    if (!fn) return nullptr;
+    return fn(name);
+}
+
+bool write_slot(uint64_t *slot, uint64_t value) {
+    DWORD old_protect = 0;
+    if (!VirtualProtect(slot, sizeof(uint64_t), PAGE_READWRITE, &old_protect)) {
+        Log::warn("Shim/PairIP", "VirtualProtect failed for slot %p: %lu", (void *) slot, GetLastError());
+        return false;
+    }
+    *slot = value;
+    DWORD ignored = 0;
+    VirtualProtect(slot, sizeof(uint64_t), old_protect, &ignored);
+    return true;
+}
+
+} // namespace
+
+namespace shim {
+
+static playfab_symbol_resolver g_playfab_resolver = nullptr;
+
+void set_playfab_symbol_resolver(playfab_symbol_resolver resolver) {
+    g_playfab_resolver = resolver;
+}
+
+playfab_symbol_resolver get_playfab_symbol_resolver() {
+    return g_playfab_resolver;
+}
+
+void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t load_bias, size_t size) {
+    (void) soname;
+    DynView v;
+    if (!parse_dynamic(base, size, v)) {
+        Log::warn("Shim/PairIP", "relocation repair: failed to parse dynamic section");
+        return;
+    }
+
+    // rows covered by surviving relocations (slot vaddr -> covered)
+    size_t kept_count = v.pltrelsz / sizeof(Elf64_Rela);
+    auto *relas = reinterpret_cast<const Elf64_Rela *>(v.jmprel);
+    constexpr size_t kMaxRows = 4096;
+    bool covered[kMaxRows] = {};
+    int kept = 0;
+    for (size_t i = 0; i < kept_count && i < kMaxRows; i++) {
+        uint64_t off = relas[i].r_offset;
+        if (off < v.pltgot) continue;
+        size_t idx = (off - v.pltgot) / 8;
+        if (idx < kMaxRows) {
+            covered[idx] = true;
+            kept++;
+        }
+    }
+
+    auto *got = reinterpret_cast<uint64_t *>(load_bias + v.pltgot);
+    void *stub_target = reinterpret_cast<void *>(&playfab_raw_slot_stub);
+
+    int repaired = 0, neutralized = 0, already = 0, missing = 0;
+    for (size_t idx = 0; idx < kMaxRows; idx++) {
+        uint64_t cur = got[idx];
+        bool is_raw = cur >= kRawLow && cur < kRawHigh;
+        if (covered[idx]) {
+            // A relocation exists; if it failed to resolve the slot may still
+            // be raw, but that is a linker-visible issue - leave it.
+            continue;
+        }
+        if (!is_raw) {
+            if (cur != 0) already++;
+            continue;
+        }
+        // verify this is really a PLT row: stub at cur-6 with push imm == idx
+        auto *stub = reinterpret_cast<const uint8_t *>(cur - 6);
+        int32_t rel = 0;
+        memcpy(&rel, stub + 2, 4);
+        if (stub + 6 + rel != reinterpret_cast<const uint8_t *>(&got[idx]) || stub[6] != 0x68 ||
+            (uint64_t) stub[7] != idx) {
+            continue;
+        }
+
+        const char *name = nullptr;
+        for (const PfpRowName &rn : kPlayFabRowNames) {
+            if (rn.index == (uint16_t) idx) {
+                name = rn.name;
+                break;
+            }
+        }
+
+        bool ok = false;
+        if (name) {
+            if (void *sym = resolve_via_libc(name)) {
+                ok = write_slot(&got[idx], (uint64_t) (uintptr_t) sym);
+                if (ok) repaired++;
+                continue;
+            }
+            Log::warn("Shim/PairIP", "symbol %s not resolvable; neutralizing slot for row %zu",
+                      name, idx);
+        }
+        if (write_slot(&got[idx], (uint64_t) (uintptr_t) stub_target)) {
+            neutralized++;
+            ok = true;
+        }
+        if (!ok) missing++;
+    }
+
+    if (repaired || neutralized || missing)
+        Log::info("Shim/PairIP",
+                  "playfab relocation repair: repaired=%d neutralized=%d already=%d failed=%d",
+                  repaired, neutralized, already, missing);
+}
+
+int mcpelauncher_on_library_loaded(const char *soname, const char *realpath,
+                                   uintptr_t base, uintptr_t load_bias, size_t size) {
+    if (soname_is_playfab(soname)) {
+        repair_playfab_relocations(soname, base, load_bias, size);
+    }
+    // existing pairipcore syscall-wrapper patch handling
+    const char *names[2] = {soname, realpath};
+    for (const char *n : names) {
+        const char *s = n ? strrchr(n, '/') : nullptr;
+        const char *b = s ? s + 1 : n;
+        if (b && strcmp(b, "libpairipcore.so") == 0) {
+            extern int pairip_patch_raw_wrapper(uintptr_t base, uintptr_t load_bias, size_t size);
+            pairip_patch_raw_wrapper(base, load_bias, size);
+            break;
+        }
+    }
+    return 0;
+}
+
+} // namespace shim

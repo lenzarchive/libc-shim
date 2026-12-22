@@ -243,10 +243,8 @@ int64_t shim::mcpelauncher_raw_syscall(int64_t sysno, uint64_t a1, uint64_t a2,
     }
 }
 
-int shim::mcpelauncher_on_library_loaded(const char *soname, const char *realpath,
-                                         uintptr_t base, uintptr_t load_bias, size_t size) {
-    if (!path_is_pairip(soname) && !path_is_pairip(realpath))
-        return 0;
+// Called by pairip_reloc_repair.cpp when libpairipcore.so is loaded.
+int pairip_patch_raw_wrapper(uintptr_t base, uintptr_t load_bias, size_t size) {
     uintptr_t image = load_bias ? load_bias : base;
     if (!image || (size != 0 && size < 0x174a5)) {
         Log::warn("Shim/Syscall", "libpairipcore image too small or invalid: base=%p bias=%p size=%zu",

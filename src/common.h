@@ -160,6 +160,13 @@ namespace shim {
     int64_t mcpelauncher_raw_syscall(int64_t sysno, uint64_t a1, uint64_t a2, uint64_t a3,
                                      uint64_t a4, uint64_t a5, uint64_t a6);
 
+    // Resolver used by the PairIP relocation repair: maps an import name to a
+    // host-callable address (usually a libc-shim symbol thunk).
+    using playfab_symbol_resolver = void *(*)(const char *name);
+    void set_playfab_symbol_resolver(playfab_symbol_resolver resolver);
+    playfab_symbol_resolver get_playfab_symbol_resolver();
+
+    void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t load_bias, size_t size);
     int mcpelauncher_on_library_loaded(const char *soname, const char *realpath,
                                        uintptr_t base, uintptr_t load_bias, size_t size);
 #endif
