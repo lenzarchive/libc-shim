@@ -106,7 +106,7 @@ struct DynView {
     size_t strsz = 0;
 };
 
-bool parse_dynamic(uintptr_t base, size_t size, DynView &v) {
+bool parse_dynamic(uintptr_t base, uintptr_t load_bias, size_t size, DynView &v) {
     auto *img = reinterpret_cast<const uint8_t *>(base);
     if (!img || size < sizeof(Elf64_Ehdr)) return false;
     auto *ehdr = reinterpret_cast<const Elf64_Ehdr *>(img);
@@ -114,17 +114,17 @@ bool parse_dynamic(uintptr_t base, size_t size, DynView &v) {
     auto *phdr = reinterpret_cast<const Elf64_Phdr *>(img + ehdr->e_phoff);
     for (unsigned i = 0; i < ehdr->e_phnum; i++) {
         if (phdr[i].p_type != PT_DYNAMIC) continue;
-        auto *dyn = reinterpret_cast<const Elf64_Dyn *>(img + phdr[i].p_offset);
+        auto *dyn = reinterpret_cast<const Elf64_Dyn *>(load_bias + phdr[i].p_vaddr);
         size_t n = phdr[i].p_filesz / sizeof(Elf64_Dyn);
         for (size_t j = 0; j < n; j++) {
             if (dyn[j].d_tag == DT_NULL) break;
             switch (dyn[j].d_tag) {
                 case DT_PLTGOT: v.pltgot = dyn[j].d_un.d_ptr; break;
-                case DT_JMPREL: v.jmprel = img + (size_t) dyn[j].d_un.d_ptr; break;
+                case DT_JMPREL: v.jmprel = reinterpret_cast<const uint8_t *>(load_bias + dyn[j].d_un.d_ptr); break;
                 case DT_PLTRELSZ: v.pltrelsz = (size_t) dyn[j].d_un.d_val; break;
-                case DT_SYMTAB: v.symtab = img + (size_t) dyn[j].d_un.d_ptr; break;
+                case DT_SYMTAB: v.symtab = reinterpret_cast<const uint8_t *>(load_bias + dyn[j].d_un.d_ptr); break;
                 case DT_SYMENT: v.syment = (size_t) dyn[j].d_un.d_val; break;
-                case DT_STRTAB: v.strtab = reinterpret_cast<const char *>(img + (size_t) dyn[j].d_un.d_ptr); break;
+                case DT_STRTAB: v.strtab = reinterpret_cast<const char *>(load_bias + dyn[j].d_un.d_ptr); break;
                 case DT_STRSZ: v.strsz = (size_t) dyn[j].d_un.d_val; break;
                 default: break;
             }
@@ -171,7 +171,7 @@ playfab_symbol_resolver get_playfab_symbol_resolver() {
 void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t load_bias, size_t size) {
     (void) soname;
     DynView v;
-    if (!parse_dynamic(base, size, v)) {
+    if (!parse_dynamic(base, load_bias, size, v)) {
         Log::warn("Shim/PairIP", "relocation repair: failed to parse dynamic section");
         return;
     }
@@ -196,7 +196,8 @@ void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t lo
     void *stub_target = reinterpret_cast<void *>(&playfab_raw_slot_stub);
 
     int repaired = 0, neutralized = 0, already = 0, missing = 0;
-    for (size_t idx = 0; idx < kMaxRows; idx++) {
+    uintptr_t end = base + size;
+    for (size_t idx = 3; idx < kMaxRows && reinterpret_cast<uintptr_t>(got + idx + 1) <= end; idx++) {
         uint64_t cur = got[idx];
         bool is_raw = cur >= kRawLow && cur < kRawHigh;
         if (covered[idx]) {
@@ -208,18 +209,22 @@ void repair_playfab_relocations(const char *soname, uintptr_t base, uintptr_t lo
             if (cur != 0) already++;
             continue;
         }
-        // verify this is really a PLT row: stub at cur-6 with push imm == idx
-        auto *stub = reinterpret_cast<const uint8_t *>(cur - 6);
+        uintptr_t entry = load_bias + cur - 6;
+        if (entry < base || entry + 11 > end)
+            continue;
+        auto *stub = reinterpret_cast<const uint8_t *>(entry);
         int32_t rel = 0;
+        uint32_t push = 0;
         memcpy(&rel, stub + 2, 4);
+        memcpy(&push, stub + 7, 4);
         if (stub + 6 + rel != reinterpret_cast<const uint8_t *>(&got[idx]) || stub[6] != 0x68 ||
-            (uint64_t) stub[7] != idx) {
+            (size_t) push + 3 != idx) {
             continue;
         }
 
         const char *name = nullptr;
         for (const PfpRowName &rn : kPlayFabRowNames) {
-            if (rn.index == (uint16_t) idx) {
+            if (rn.index == push) {
                 name = rn.name;
                 break;
             }
