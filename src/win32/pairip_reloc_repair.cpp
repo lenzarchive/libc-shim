@@ -1,6 +1,5 @@
 #include <libc_shim.h>
 #include "../common.h"
-#include <link.h>
 #include <windows.h>
 #include <string>
 #include <cstring>
@@ -32,6 +31,39 @@
 // ---------------------------------------------------------------------------
 
 namespace {
+
+struct Elf64_Ehdr {
+    unsigned char e_ident[16];
+    uint16_t e_type, e_machine;
+    uint32_t e_version;
+    uint64_t e_entry, e_phoff, e_shoff;
+    uint32_t e_flags;
+    uint16_t e_ehsize, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx;
+};
+
+struct Elf64_Phdr {
+    uint32_t p_type, p_flags;
+    uint64_t p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align;
+};
+
+struct Elf64_Dyn {
+    int64_t d_tag;
+    union {
+        uint64_t d_val;
+        uint64_t d_ptr;
+    } d_un;
+};
+
+struct Elf64_Rela {
+    uint64_t r_offset, r_info;
+    int64_t r_addend;
+};
+
+constexpr char ELFMAG[] = "\177ELF";
+constexpr size_t SELFMAG = 4;
+constexpr uint32_t PT_DYNAMIC = 2;
+constexpr int64_t DT_NULL = 0, DT_PLTRELSZ = 2, DT_PLTGOT = 3, DT_STRTAB = 5, DT_SYMTAB = 6,
+                  DT_STRSZ = 10, DT_SYMENT = 11, DT_JMPREL = 23;
 
 constexpr uintptr_t kRawLow = 0x444000;
 constexpr uintptr_t kRawHigh = 0x446000;
@@ -121,6 +153,8 @@ bool write_slot(uint64_t *slot, uint64_t value) {
 }
 
 } // namespace
+
+int pairip_patch_raw_wrapper(uintptr_t base, uintptr_t load_bias, size_t size);
 
 namespace shim {
 
@@ -225,8 +259,7 @@ int mcpelauncher_on_library_loaded(const char *soname, const char *realpath,
         const char *s = n ? strrchr(n, '/') : nullptr;
         const char *b = s ? s + 1 : n;
         if (b && strcmp(b, "libpairipcore.so") == 0) {
-            extern int pairip_patch_raw_wrapper(uintptr_t base, uintptr_t load_bias, size_t size);
-            pairip_patch_raw_wrapper(base, load_bias, size);
+            ::pairip_patch_raw_wrapper(base, load_bias, size);
             break;
         }
     }
