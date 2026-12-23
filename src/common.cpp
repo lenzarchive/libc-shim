@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <mutex>
 #include <vector>
+#include <shared_mutex>
+#include <unordered_map>
 #include "common.h"
 #include "pthreads.h"
 #include "semaphore.h"
@@ -385,9 +387,79 @@ bionic::mallinfo shim::mallinfo() {
     return { .ordblks = 8000000, .usmblks= 8000000, .fordblks= 8000000 };
 }
 
+#ifdef _WIN32
+namespace {
+std::shared_mutex aligned_mtx;
+std::unordered_map<void*, size_t> aligned_blocks;
+
+bool aligned_find(void *p, size_t &size) {
+    if (!p || ((uintptr_t) p & 31))
+        return false;
+    std::shared_lock<std::shared_mutex> l(aligned_mtx);
+    auto it = aligned_blocks.find(p);
+    if (it == aligned_blocks.end())
+        return false;
+    size = it->second;
+    return true;
+}
+}
+
+static int win_posix_memalign(void **out, size_t alignment, size_t size) {
+    if (alignment < sizeof(void*) || (alignment & (alignment - 1)))
+        return EINVAL;
+    void *p = alignment <= 16 ? malloc(size ? size : 1) : _aligned_malloc(size ? size : 1, alignment);
+    if (!p)
+        return ENOMEM;
+    if (alignment > 16) {
+        std::unique_lock<std::shared_mutex> l(aligned_mtx);
+        aligned_blocks[p] = size;
+    }
+    *out = p;
+    return 0;
+}
+
+static void win_free(void *p) {
+    size_t size;
+    if (!aligned_find(p, size))
+        return ::free(p);
+    {
+        std::unique_lock<std::shared_mutex> l(aligned_mtx);
+        aligned_blocks.erase(p);
+    }
+    _aligned_free(p);
+}
+
+static void *win_realloc(void *p, size_t size) {
+    size_t old;
+    if (!aligned_find(p, old))
+        return ::realloc(p, size);
+    if (!size) {
+        win_free(p);
+        return nullptr;
+    }
+    void *q = malloc(size);
+    if (!q)
+        return nullptr;
+    memcpy(q, p, old < size ? old : size);
+    win_free(p);
+    return q;
+}
+
+static size_t win_malloc_usable_size(void *p) {
+    size_t size;
+    if (aligned_find(p, size))
+        return size;
+    return p ? _msize(p) : 0;
+}
+#endif
+
 void* shim::memalign(size_t alignment, size_t size) {
     void* ret;
+#ifdef _WIN32
+    if (win_posix_memalign(&ret, alignment < sizeof(void*) ? sizeof(void*) : alignment, size) != 0)
+#else
     if (posix_memalign(&ret, alignment, size) != 0)
+#endif
         return nullptr;
     return ret;
 }
@@ -908,15 +980,31 @@ void shim::add_malloc_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
 #ifdef __APPLE__
         {"malloc_usable_size", ::malloc_size},
 #else
+#ifdef _WIN32
+        {"malloc_usable_size", win_malloc_usable_size},
+#else
         {"malloc_usable_size", ::malloc_usable_size},
 #endif
+#endif
         {"mallinfo", mallinfo},
+#ifdef _WIN32
+        {"free", win_free},
+#else
         {"free", ::free},
+#endif
         {"calloc", ::calloc},
+#ifdef _WIN32
+        {"realloc", win_realloc},
+#else
         {"realloc", ::realloc},
+#endif
         {"valloc", ::valloc},
         {"memalign", memalign},
+#ifdef _WIN32
+        {"posix_memalign", win_posix_memalign},
+#else
         {"posix_memalign", ::posix_memalign},
+#endif
         {"_Znwj", (void *(*)(size_t)) ::operator new},
         {"_ZdlPv", (void (*)(void *)) ::operator delete},
     });
