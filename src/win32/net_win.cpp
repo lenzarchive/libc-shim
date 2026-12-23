@@ -106,7 +106,7 @@ int shim::win::select(int nfds, void *rd, void *wr, void *ex, const void *timeou
 }
 
 bool shim::win::set_nonblock(int fd) {
-    u_long on = 1;
+    __ms_u_long on = 1;
     return ioctlsocket((SOCKET) (unsigned) fd, FIONBIO, &on) == 0;
 }
 
