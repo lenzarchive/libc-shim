@@ -60,6 +60,13 @@ struct Elf64_Rela {
     int64_t r_addend;
 };
 
+struct Elf64_Sym {
+    uint32_t st_name;
+    unsigned char st_info, st_other;
+    uint16_t st_shndx;
+    uint64_t st_value, st_size;
+};
+
 constexpr char ELFMAG[] = "\177ELF";
 constexpr size_t SELFMAG = 4;
 constexpr uint32_t PT_LOAD = 1, PT_DYNAMIC = 2;
