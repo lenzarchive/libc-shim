@@ -4,6 +4,7 @@
 #include <string>
 #include <cstring>
 #include <cstdint>
+#include <cstdlib>
 #include <log.h>
 
 // ---------------------------------------------------------------------------
@@ -165,6 +166,57 @@ bool write_slot(uint64_t *slot, uint64_t value) {
 
 } // namespace
 
+void pairip_trace_write_stub(uint8_t *code, void *target, const char *name);
+void pairip_trace_enter();
+void pairip_trace_leave();
+
+namespace {
+
+using execute_program_fn = uint64_t (__attribute__((sysv_abi)) *)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+execute_program_fn g_execute_program = nullptr;
+
+extern "C" __attribute__((sysv_abi)) uint64_t
+pairip_execute_program_trace(uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6) {
+    Log::info("Trace/PairIP", "ExecuteProgram enter %s 0x%llx", a1 ? reinterpret_cast<const char *>(a1) : "(null)",
+              (unsigned long long) a2);
+    pairip_trace_enter();
+    uint64_t r = g_execute_program(a1, a2, a3, a4, a5, a6);
+    pairip_trace_leave();
+    Log::info("Trace/PairIP", "ExecuteProgram leave result=0x%llx", (unsigned long long) r);
+    return r;
+}
+
+void trace_imports(const char *soname, uintptr_t base, uintptr_t load_bias, size_t size, bool all) {
+    DynView v;
+    if (!parse_dynamic(base, load_bias, size, v)) return;
+    uint8_t *stubs = nullptr;
+    size_t used = 0;
+    constexpr size_t kStubSize = 32, kStubBytes = 64 * 1024;
+    if (all) {
+        stubs = static_cast<uint8_t *>(VirtualAlloc(nullptr, kStubBytes, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!stubs) return;
+        Log::info("Trace/PairIP", "%s base=%p", soname, (void *) base);
+    }
+    auto *relas = reinterpret_cast<const Elf64_Rela *>(v.jmprel);
+    for (size_t i = 0; i < v.pltrelsz / sizeof(Elf64_Rela); i++) {
+        auto *sym = reinterpret_cast<const Elf64_Sym *>(v.symtab + (relas[i].r_info >> 32) * v.syment);
+        if (sym->st_name == 0 || sym->st_name >= v.strsz) continue;
+        const char *name = v.strtab + sym->st_name;
+        auto *slot = reinterpret_cast<uint64_t *>(load_bias + relas[i].r_offset);
+        if (*slot == 0) continue;
+        if (all && sym->st_shndx == 0 && used + kStubSize <= kStubBytes) {
+            pairip_trace_write_stub(stubs + used, reinterpret_cast<void *>(*slot), name);
+            write_slot(slot, reinterpret_cast<uint64_t>(stubs + used));
+            used += kStubSize;
+        } else if (!all && strcmp(name, "ExecuteProgram") == 0) {
+            g_execute_program = reinterpret_cast<execute_program_fn>(*slot);
+            write_slot(slot, reinterpret_cast<uint64_t>(&pairip_execute_program_trace));
+        }
+    }
+}
+
+} // namespace
+
 int pairip_patch_raw_wrapper(uintptr_t base, uintptr_t load_bias, size_t size);
 
 namespace shim {
@@ -276,6 +328,10 @@ int mcpelauncher_on_library_loaded(const char *soname, const char *realpath,
     if (soname_is_playfab(soname) || soname_is_maesdk(soname)) {
         repair_playfab_relocations(soname, base, load_bias, size);
     }
+    const bool trace = getenv("MCPELAUNCHER_TRACE_PAIRIP") != nullptr;
+    if (trace && soname_is_maesdk(soname)) {
+        trace_imports(soname, base, load_bias, size, false);
+    }
     // existing pairipcore syscall-wrapper patch handling
     const char *names[2] = {soname, realpath};
     for (const char *n : names) {
@@ -283,6 +339,9 @@ int mcpelauncher_on_library_loaded(const char *soname, const char *realpath,
         const char *b = s ? s + 1 : n;
         if (b && strcmp(b, "libpairipcore.so") == 0) {
             ::pairip_patch_raw_wrapper(base, load_bias, size);
+            if (trace) {
+                trace_imports(b, base, load_bias, size, true);
+            }
             break;
         }
     }
