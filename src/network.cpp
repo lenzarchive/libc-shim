@@ -1,6 +1,9 @@
 #include "no-fortify.h"
 #include "network.h"
 #include "errno.h"
+#ifdef _WIN32
+#include "win32/net_win.h"
+#endif
 
 #ifdef __FreeBSD__
 // They're under #ifdef _KERNEL.
@@ -196,7 +199,7 @@ bionic::addrinfo* bionic::from_host_alloc(const ::addrinfo *in) {
     try {
         out->ai_flags = from_host_ai_flags(in->ai_flags);
         out->ai_family = from_host_af_family(in->ai_family);
-        out->ai_socktype = from_host_socktype(in->ai_socktype);
+        out->ai_socktype = in->ai_socktype ? from_host_socktype(in->ai_socktype) : socktype::STREAM;
         out->ai_protocol = from_host_ipproto(in->ai_protocol);
         out->ai_addrlen = get_bionic_len(in->ai_addr);
         out->ai_addr = nullptr;
@@ -357,7 +360,12 @@ int bionic::to_host_sockopt(int level, int opt) {
 }
 
 int shim::socket(bionic::af_family domain, bionic::socktype type, bionic::ipproto proto) {
-    return ::socket(bionic::to_host_af_family(domain), bionic::to_host_socktype(type), bionic::to_host_ipproto(proto));
+    int ret = ::socket(bionic::to_host_af_family(domain), bionic::to_host_socktype(type), bionic::to_host_ipproto(proto));
+#ifdef _WIN32
+    if (ret >= 0 && ((int) type & 0x800))
+        win::set_nonblock(ret);
+#endif
+    return ret;
 }
 
 int shim::socketpair(bionic::af_family domain, bionic::socktype type, bionic::ipproto proto, int sv[2]) {
@@ -649,7 +657,12 @@ int shim::bind(int sockfd, const bionic::sockaddr *addr, socklen_t addrlen) {
 
 int shim::connect(int sockfd, const bionic::sockaddr *addr, socklen_t addrlen) {
     detail::sockaddr_in haddr (addr, addrlen);
-    return ::connect(sockfd, haddr.ptr(), haddr.len);
+    int ret = ::connect(sockfd, haddr.ptr(), haddr.len);
+#ifdef _WIN32
+    if (ret != 0 && WSAGetLastError() == WSAEWOULDBLOCK)
+        WSASetLastError(WSAEINPROGRESS);
+#endif
+    return ret;
 }
 
 ssize_t shim::send(int sockfd, const void *buf, size_t len, int flags) {
@@ -809,14 +822,31 @@ int shim::accept4(int sockfd, shim::bionic::sockaddr *addr, socklen_t *addrlen, 
     int ret = ::accept(sockfd, haddr.ptr(), &haddr.len);
     if (ret >= 0 && addrlen)
         haddr.apply(addr, addrlen);
+#ifdef _WIN32
+    if (ret >= 0 && (flag & 0x800))
+        win::set_nonblock(ret);
+#endif
     return ret;
 }
 
 int shim::getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen) {
-    return ::getsockopt(sockfd, bionic::to_host_sockopt_level(level), bionic::to_host_sockopt(level, optname), (char*)optval, optlen);
+    int ret = ::getsockopt(sockfd, bionic::to_host_sockopt_level(level), bionic::to_host_sockopt(level, optname), (char*)optval, optlen);
+#ifdef _WIN32
+    if (ret == 0 && bionic::to_host_sockopt_level(level) == SOL_SOCKET && optname == 4 && *(int *) optval) {
+        WSASetLastError(*(int *) optval);
+        bionic::update_errno();
+        *(int *) optval = *bionic::get_errno();
+        WSASetLastError(0);
+    }
+#endif
+    return ret;
 }
 
 int shim::setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen) {
+#ifdef _WIN32
+    if (bionic::to_host_sockopt_level(level) == SOL_SOCKET && (optname == 20 || optname == 21))
+        return win::set_timeout(sockfd, optname == 20 ? SO_RCVTIMEO : SO_SNDTIMEO, optval, optlen);
+#endif
     return ::setsockopt(sockfd, bionic::to_host_sockopt_level(level), bionic::to_host_sockopt(level, optname), (const char*)optval, optlen);
 }
 

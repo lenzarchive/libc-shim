@@ -20,6 +20,7 @@
 #include <io.h>
 #include <vector>
 #include "win32/fdops.h"
+#include "win32/net_win.h"
 
 #ifdef _WIN32
 static bool is_random_device(const char *p) {
@@ -443,6 +444,8 @@ int shim::poll_via_select(pollfd *fds, nfds_t nfds, int timeout) {
 int shim::__poll_chk(pollfd *fds, nfds_t nfds, int timeout, size_t /*fdslen*/) {
 #ifdef __APPLE__
     int ret = poll_via_select(fds, nfds, timeout);
+#elif defined(_WIN32)
+    int ret = win::poll(fds, nfds, timeout);
 #else
     int ret = ::poll(fds, nfds, timeout);
 #endif
@@ -451,15 +454,27 @@ int shim::__poll_chk(pollfd *fds, nfds_t nfds, int timeout, size_t /*fdslen*/) {
 }
 
 int shim::__FD_ISSET_chk(int fd, fd_set *set) {
+#ifdef _WIN32
+    return (((uint64_t *) set)[fd / 64] >> (fd % 64)) & 1;
+#else
     return FD_ISSET(fd, set);
+#endif
 }
 
 void shim::__FD_CLR_chk(int fd, fd_set *set) {
+#ifdef _WIN32
+    ((uint64_t *) set)[fd / 64] &= ~(1ull << (fd % 64));
+#else
     FD_CLR(fd, set);
+#endif
 }
 
 void shim::__FD_SET_chk(int fd, fd_set *set) {
+#ifdef _WIN32
+    ((uint64_t *) set)[fd / 64] |= 1ull << (fd % 64);
+#else
     FD_SET(fd, set);
+#endif
 }
 
 void shim::add_ioctl_shimmed_symbols(std::vector<shim::shimmed_symbol> &list) {
@@ -486,11 +501,17 @@ void shim::add_poll_select_shimmed_symbols(std::vector<shim::shimmed_symbol> &li
     list.insert(list.end(), {
 #ifdef __APPLE__
         {"poll", poll_via_select},
+#elif defined(_WIN32)
+        {"poll", WithErrnoUpdate(win::poll)},
 #else
         {"poll", WithErrnoUpdate(::poll)},
 #endif
         {"__poll_chk", __poll_chk},
+#ifdef _WIN32
+        {"select", WithErrnoUpdate(win::select)},
+#else
         {"select", WithErrnoUpdate(::select)},
+#endif
 
         {"__FD_ISSET_chk", __FD_ISSET_chk},
         {"__FD_CLR_chk", __FD_CLR_chk},
