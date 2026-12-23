@@ -59,6 +59,7 @@ bionic::pthread_cleanup_holder::~pthread_cleanup_holder() {
         return mutex_ptr;
     }
     // Concurrent creation, we need to destroy the new one
+    ::pthread_mutex_destroy(mutex_ptr);
     free(mutex_ptr);
     if(!is_mutex_initialized(payload)) [[unlikely]] {
         handle_runtime_error("Failed to init mutex by other thread");
@@ -80,6 +81,7 @@ bionic::pthread_cleanup_holder::~pthread_cleanup_holder() {
         return cond_ptr;
     }
     // Concurrent creation, we need to destroy the new one
+    ::pthread_cond_destroy(cond_ptr);
     free(cond_ptr);
     if(!is_cond_initialized(payload)) [[unlikely]] {
         handle_runtime_error("Failed to init cond by other thread");
@@ -101,6 +103,7 @@ bionic::pthread_cleanup_holder::~pthread_cleanup_holder() {
         return rwlock_ptr;
     }
     // Concurrent creation, we need to destroy the new one
+    ::pthread_rwlock_destroy(rwlock_ptr);
     free(rwlock_ptr);
     if(!is_rwlock_initialized(payload)) [[unlikely]] {
         handle_runtime_error("Failed to init rwlock by other thread");
