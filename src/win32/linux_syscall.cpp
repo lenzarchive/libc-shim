@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <libc_shim.h>
 #include "../common.h"
 #include "../errno.h"
@@ -55,8 +56,35 @@ bool path_is_pairip(const char *path) {
     return strcmp(base, "libpairipcore.so") == 0;
 }
 
+unsigned char *find_code(uintptr_t image, const unsigned char *pattern, size_t length) {
+    auto *header = (const unsigned char *) image;
+    if (memcmp(header, "\177ELF", 4) != 0)
+        return nullptr;
+    uint64_t phoff;
+    uint16_t phentsize, phnum;
+    memcpy(&phoff, header + 32, 8);
+    memcpy(&phentsize, header + 54, 2);
+    memcpy(&phnum, header + 56, 2);
+    for (size_t i = 0; i < phnum; i++) {
+        const unsigned char *ph = header + phoff + i * phentsize;
+        uint32_t type, flags;
+        uint64_t vaddr, filesz;
+        memcpy(&type, ph, 4);
+        memcpy(&flags, ph + 4, 4);
+        memcpy(&vaddr, ph + 16, 8);
+        memcpy(&filesz, ph + 32, 8);
+        if (type != 1 || !(flags & 1))
+            continue;
+        auto *begin = (unsigned char *) (image + vaddr);
+        auto *end = begin + filesz;
+        auto *found = std::search(begin, end, pattern, pattern + length);
+        if (found != end)
+            return found;
+    }
+    return nullptr;
+}
+
 int patch_raw_wrapper(uintptr_t image) {
-    constexpr size_t off = 0x1748c;
     static const unsigned char original[25] = {
         0x89, 0xf8, 0x48, 0x89, 0xf7, 0x48, 0x89, 0xd6, 0x48, 0x89, 0xca,
         0x4d, 0x89, 0xc2, 0x4d, 0x89, 0xc8, 0x4c, 0x8b, 0x4c, 0x24, 0x08,
@@ -67,7 +95,6 @@ int patch_raw_wrapper(uintptr_t image) {
         Log::warn("Shim/Syscall", "failed to create raw syscall stub");
         return 1;
     }
-    unsigned char *code = (unsigned char *) (image + off);
     unsigned char jump[12];
     jump[0] = 0x48;
     jump[1] = 0xb8;
@@ -76,7 +103,7 @@ int patch_raw_wrapper(uintptr_t image) {
     jump[10] = 0xff;
     jump[11] = 0xe0;
 
-    if (memcmp(code, original, sizeof(original)) == 0) {
+    if (unsigned char *code = find_code(image, original, sizeof(original))) {
         DWORD old_protect = 0;
         if (!VirtualProtect(code, sizeof(jump), PAGE_EXECUTE_READWRITE, &old_protect)) {
             Log::warn("Shim/Syscall", "VirtualProtect failed for raw syscall wrapper: %lu", GetLastError());
@@ -89,11 +116,11 @@ int patch_raw_wrapper(uintptr_t image) {
         Log::info("Shim/Syscall", "patched libpairipcore raw syscall wrapper at %p -> %p", (void *) code, target);
         return 0;
     }
-    if (memcmp(code, jump, sizeof(jump)) == 0) {
+    if (find_code(image, jump, sizeof(jump))) {
         Log::info("Shim/Syscall", "libpairipcore raw syscall wrapper already patched");
         return 0;
     }
-    Log::warn("Shim/Syscall", "unexpected libpairipcore raw syscall wrapper bytes at %p", (void *) code);
+    Log::warn("Shim/Syscall", "libpairipcore raw syscall wrapper not found");
     return 1;
 }
 
@@ -246,7 +273,7 @@ int64_t shim::mcpelauncher_raw_syscall(int64_t sysno, uint64_t a1, uint64_t a2,
 // Called by pairip_reloc_repair.cpp when libpairipcore.so is loaded.
 int pairip_patch_raw_wrapper(uintptr_t base, uintptr_t load_bias, size_t size) {
     uintptr_t image = load_bias ? load_bias : base;
-    if (!image || (size != 0 && size < 0x174a5)) {
+    if (!image || (size != 0 && size < 64)) {
         Log::warn("Shim/Syscall", "libpairipcore image too small or invalid: base=%p bias=%p size=%zu",
                   (void *) base, (void *) load_bias, size);
         return 1;
