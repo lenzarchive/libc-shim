@@ -1,3 +1,4 @@
+    {0x5, "memset"},
     {0x4d, "pthread_mutex_lock"},
     {0x4e, "pthread_mutex_unlock"},
     {0x4f, "wmemchr"},
