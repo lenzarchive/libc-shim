@@ -19,6 +19,8 @@ typedef struct win_DIR DIR;
 #define readdir shim_win_readdir
 #define closedir shim_win_closedir
 #define rewinddir shim_win_rewinddir
+#define telldir shim_win_telldir
+#define seekdir shim_win_seekdir
 DIR* opendir(const char* path);
 struct dirent* readdir(DIR* d);
 int closedir(DIR* d);
