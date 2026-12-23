@@ -168,6 +168,7 @@ extern "C" bool __loader_tls_module(size_t module_id, LoaderTlsModule *out);
 struct TlsSlot {
     size_t epoch;
     void *p;
+    size_t size;
 };
 struct TlsTable {
     std::vector<TlsSlot> v;
@@ -175,8 +176,10 @@ struct TlsTable {
 static void WINAPI tls_table_free(void *t) {
     auto *tt = (TlsTable *) t;
     for (auto &s : tt->v)
-        if (s.p)
+        if (s.p) {
+            fprintf(stderr, "TLSFREE tid=0x%lx p=%p size=0x%llx\n", GetCurrentThreadId(), s.p, (unsigned long long) s.size);
             _aligned_free(s.p);
+        }
     delete tt;
 }
 static void *win_tls_get_addr(void *ti) {
@@ -191,7 +194,7 @@ static void *win_tls_get_addr(void *ti) {
     if (!__loader_tls_module(mod, &m))
         return nullptr;
     if (t->v.size() < mod)
-        t->v.resize(mod, TlsSlot{0, nullptr});
+        t->v.resize(mod, TlsSlot{0, nullptr, 0});
     TlsSlot &s = t->v[mod - 1];
     if (s.p && s.epoch != m.epoch) {
         _aligned_free(s.p);
@@ -206,6 +209,7 @@ static void *win_tls_get_addr(void *ti) {
         if (m.init_size)
             memcpy(s.p, m.init_ptr, m.init_size);
         s.epoch = m.epoch;
+        s.size = sz;
     }
     return (char *) s.p + off;
 }
