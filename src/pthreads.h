@@ -50,7 +50,9 @@ namespace shim {
 
 
         inline bool is_mutex_initialized(uintptr_t v) {
-#if defined(__LP64__)
+#if defined(_WIN32)
+            return v >= 0x10000;
+#elif defined(__LP64__)
             return v != 0;
 #else
             constexpr uintptr_t INIT_MUTEX_MASK = ~(3u << 14);
