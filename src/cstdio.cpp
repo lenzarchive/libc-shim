@@ -1,6 +1,7 @@
 #include "no-fortify.h"
 #include <cstdlib>
 #include "cstdio.h"
+#include <string>
 #ifdef _WIN32
 #include "win32/va.h"
 #endif
@@ -46,7 +47,14 @@ static bionic::FILE *wrap_file(::FILE *file) {
 }
 
 bionic::FILE *shim::fopen(const char *filename, const char *mode) {
+#ifdef _WIN32
+    std::string binaryMode(mode);
+    if (!binaryMode.empty() && binaryMode.find('b') == std::string::npos)
+        binaryMode.insert(1, 1, 'b');
+    return wrap_file(::fopen(filename, binaryMode.c_str()));
+#else
     return wrap_file(::fopen(filename, mode));
+#endif
 }
 
 bionic::FILE* shim::fdopen(int fd, const char *mode) {
